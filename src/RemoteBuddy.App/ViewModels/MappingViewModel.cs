@@ -779,9 +779,10 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void TestOpenUrl()
     {
-        bool ok = WindowsApplicationLauncher.OpenUrl(UrlInput);
+        string? failure = null;
+        bool ok = WindowsApplicationLauncher.OpenUrl(UrlInput, reason => failure = reason);
         IsUrlTestSuccess = ok;
-        UrlTestFeedback = ok ? "已尝试打开目标链接。" : "无法打开该链接，请确认本机已安装对应应用或网址有效。";
+        UrlTestFeedback = ok ? "已尝试打开目标链接。" : failure ?? "无法打开该链接。";
     }
 
     public void AddCustomApplication(string executablePath)

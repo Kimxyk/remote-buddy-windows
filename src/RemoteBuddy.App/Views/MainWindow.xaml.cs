@@ -6,8 +6,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
+using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Views;
 
@@ -70,6 +72,9 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool PostMessageW(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(nint icon);
+
     private const uint MF_STRING = 0x00000000;
     private const uint MF_SEPARATOR = 0x00000800;
     private const uint TPM_RETURNCMD = 0x0100;
@@ -78,6 +83,7 @@ public partial class MainWindow : Window
     private const uint WM_NULL = 0x0000;
 
     private const uint NIM_ADD = 0x00000000;
+    private const uint NIM_MODIFY = 0x00000001;
     private const uint NIM_DELETE = 0x00000002;
     private const uint NIF_MESSAGE = 0x00000001;
     private const uint NIF_ICON = 0x00000002;
@@ -99,6 +105,7 @@ public partial class MainWindow : Window
 
     private NOTIFYICONDATA _trayData;
     private System.Drawing.Icon? _trayIcon;
+    private System.Drawing.Icon? _recordingTrayIcon;
     private bool _trayIconCreated = false;
     private uint _wmTaskbarCreated = 0;
     private HwndSource? _hwndSource;
@@ -114,6 +121,7 @@ public partial class MainWindow : Window
     private AboutPage? _aboutPage;
     private SettingsPage? _settingsPage;
     private CommonPhraseOverlayWindow? _commonPhraseOverlayWindow;
+    private ActionFeedbackWindow? _actionFeedbackWindow;
 
     private bool _isSystemShutdown = false;
 
@@ -144,7 +152,9 @@ public partial class MainWindow : Window
         if (DataContext is MainViewModel vm)
         {
             vm.RegisterRawInput(hwnd);
+            vm.PropertyChanged += OnTrayStateChanged;
         }
+        ActionFeedback.Failed += OnActionFailed;
         _wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);
@@ -171,13 +181,77 @@ public partial class MainWindow : Window
                 hWnd = hwnd,
                 uID = 1001,
                 uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
-                uCallbackMessage = (uint)WM_TRAYICON,
-                hIcon = _trayIcon.Handle,
-                szTip = "Remote Buddy (Windows)"
+                uCallbackMessage = (uint)WM_TRAYICON
             };
+            SetTrayVoiceState();
             _trayIconCreated = Shell_NotifyIcon(NIM_ADD, ref _trayData);
         }
         catch { }
+    }
+
+    private void OnTrayStateChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.IsVoiceActive) || !_trayIconCreated) return;
+        SetTrayVoiceState();
+        Shell_NotifyIcon(NIM_MODIFY, ref _trayData);
+    }
+
+    private void SetTrayVoiceState()
+    {
+        if (_trayIcon == null) return;
+        bool recording = DataContext is MainViewModel { IsVoiceActive: true };
+        if (recording && _recordingTrayIcon == null)
+        {
+            try
+            {
+                using var bitmap = _trayIcon.ToBitmap();
+                using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+                {
+                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    graphics.FillEllipse(System.Drawing.Brushes.White, bitmap.Width - 13, bitmap.Height - 13, 13, 13);
+                    graphics.FillEllipse(System.Drawing.Brushes.Crimson, bitmap.Width - 11, bitmap.Height - 11, 9, 9);
+                }
+                nint icon = bitmap.GetHicon();
+                try
+                {
+                    using var wrapper = System.Drawing.Icon.FromHandle(icon);
+                    _recordingTrayIcon = (System.Drawing.Icon)wrapper.Clone();
+                }
+                finally { DestroyIcon(icon); }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Could not draw the tray recording indicator: {ex.Message}", nameof(MainWindow));
+            }
+        }
+        var visibleIcon = recording ? _recordingTrayIcon ?? _trayIcon : _trayIcon;
+        _trayData.hIcon = visibleIcon.Handle;
+        _trayData.szTip = recording ? "Remote Buddy · 正在接收遥控器语音" : "Remote Buddy (Windows)";
+    }
+
+    private void OnActionFailed(string action, string reason)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => OnActionFailed(action, reason));
+            return;
+        }
+        if (_hwndSource == null || Dispatcher.HasShutdownStarted) return;
+
+        try
+        {
+            if (_actionFeedbackWindow == null)
+            {
+                var window = new ActionFeedbackWindow();
+                window.Closed += (_, _) => _actionFeedbackWindow = null;
+                _actionFeedbackWindow = window;
+            }
+            _actionFeedbackWindow.ShowFailure(action, reason);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Could not show action feedback: {ex.Message}", nameof(MainWindow));
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -322,6 +396,8 @@ public partial class MainWindow : Window
         Activated -= OnWindowActivatedChanged;
         Deactivated -= OnWindowActivatedChanged;
         IsVisibleChanged -= OnWindowVisibilityChanged;
+        ActionFeedback.Failed -= OnActionFailed;
+        _actionFeedbackWindow?.Close();
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
 
@@ -334,6 +410,7 @@ public partial class MainWindow : Window
         {
             vm.IsMainWindowActive = false;
             vm.PropertyChanged -= OnViewModelPropertyChanged;
+            vm.PropertyChanged -= OnTrayStateChanged;
             vm.RequestToggleCommonPhraseOverlay -= OnRequestToggleCommonPhraseOverlay;
             vm.RequestCloseCommonPhraseOverlay -= OnRequestCloseCommonPhraseOverlay;
             vm.RequestActivateMainWindow -= RestoreWindow;
@@ -347,6 +424,8 @@ public partial class MainWindow : Window
         }
         _trayIcon?.Dispose();
         _trayIcon = null;
+        _recordingTrayIcon?.Dispose();
+        _recordingTrayIcon = null;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

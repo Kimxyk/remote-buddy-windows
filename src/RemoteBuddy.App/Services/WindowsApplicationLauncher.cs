@@ -198,7 +198,11 @@ internal static class WindowsApplicationLauncher
             return true;
         }
 
-        if (!PresetSpecs.TryGetValue(app, out var spec)) return false;
+        if (!PresetSpecs.TryGetValue(app, out var spec))
+        {
+            ActionFeedback.ReportFailure("打开应用", "该应用的启动配置不可用，请重新选择按键动作。");
+            return false;
+        }
 
         if (TryActivateRunningProcess(spec.ProcessNames))
         {
@@ -213,6 +217,7 @@ internal static class WindowsApplicationLauncher
                 return OpenUrl(spec.UriFallback);
             }
             AppLogger.Warn($"Preset application not found: {app}", "WindowsApplicationLauncher");
+            ActionFeedback.ReportFailure("打开应用", $"找不到 {app}。请确认该应用已安装。");
             return false;
         }
 
@@ -221,10 +226,15 @@ internal static class WindowsApplicationLauncher
 
     public static bool LaunchOrActivateCustom(CustomApplicationProfile? profile)
     {
-        if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath)) return false;
+        if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath))
+        {
+            ActionFeedback.ReportFailure("打开自定义应用", "请在按键映射中重新选择要打开的应用。");
+            return false;
+        }
         if (!File.Exists(profile.ExecutablePath))
         {
             AppLogger.Warn($"Custom application executable missing: {profile.ExecutablePath}", "WindowsApplicationLauncher");
+            ActionFeedback.ReportFailure("打开自定义应用", "找不到已配置的程序文件。请检查应用是否已移动或卸载。");
             return false;
         }
 
@@ -246,31 +256,36 @@ internal static class WindowsApplicationLauncher
         return true;
     }
 
-    public static bool OpenUrl(string? rawUrl)
+    public static bool OpenUrl(string? rawUrl, Action<string>? showFailure = null)
     {
+        showFailure ??= reason => ActionFeedback.ReportFailure("打开网址", reason);
         if (!CustomActionUrlPolicy.TryValidateUrl(rawUrl, out var uri) || uri == null)
         {
+            showFailure("网址或 URL Scheme 无效。请检查输入后重试。");
             return false;
         }
 
-        return OpenShellTarget(uri.AbsoluteUri, $"open URL '{uri.Scheme}'");
+        return OpenShellTarget(uri.AbsoluteUri, $"open URL '{uri.Scheme}'", showFailure);
     }
 
-    private static bool OpenApplicationTarget(string filePath) => OpenShellTarget(filePath, $"launch '{filePath}'");
+    private static bool OpenApplicationTarget(string filePath) => OpenShellTarget(filePath, $"launch '{filePath}'",
+        reason => ActionFeedback.ReportFailure("打开应用", reason));
 
-    private static bool OpenShellTarget(string target, string operation) => TryOpenShellTarget(
+    private static bool OpenShellTarget(string target, string operation, Action<string> showFailure) => TryOpenShellTarget(
         target,
         operation,
         ExplorerShellLauncher.IsCurrentProcessElevated,
         ExplorerShellLauncher.Open,
-        static target => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose());
+        static target => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose(),
+        showFailure);
 
     internal static bool TryOpenShellTarget(
         string target,
         string operation,
         Func<bool> isElevated,
         Action<string> openViaExplorer,
-        Action<string> openDirectly)
+        Action<string> openDirectly,
+        Action<string>? showFailure = null)
     {
         try
         {
@@ -284,6 +299,7 @@ internal static class WindowsApplicationLauncher
         catch (Exception ex)
         {
             AppLogger.Warn($"Failed to {operation}: {ex.Message}", nameof(WindowsApplicationLauncher));
+            showFailure?.Invoke(ex.Message);
             return false;
         }
     }

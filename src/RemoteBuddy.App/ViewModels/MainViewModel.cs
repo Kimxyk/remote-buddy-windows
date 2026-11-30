@@ -1710,11 +1710,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("text snippet", CommonPhraseInserterForTest.InsertText(assignment.Text));
                 break;
 
-            case ButtonAction.OpenUrl when !string.IsNullOrWhiteSpace(assignment.Url):
+            case ButtonAction.OpenUrl:
                 LogDispatch("open url", WindowsApplicationLauncher.OpenUrl(assignment.Url));
                 break;
 
-            case ButtonAction.OpenCustomApplication when !string.IsNullOrWhiteSpace(assignment.ApplicationProfileId):
+            case ButtonAction.OpenCustomApplication:
                 var profile = _configService.Current.CustomApplications.FirstOrDefault(a =>
                     string.Equals(a.Id, assignment.ApplicationProfileId, StringComparison.Ordinal));
                 LogDispatch("open custom application", WindowsApplicationLauncher.LaunchOrActivateCustom(profile));
@@ -1745,6 +1745,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ? lastDown.Source.ToString()
                 : "unknown";
             AppLogger.Info($"Mapped {action}: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}{details}, sent={sent}", "MainViewModel");
+            if (!sent && assignment.Action is not (ButtonAction.OpenUrl or ButtonAction.OpenCustomApplication) &&
+                ButtonActionCatalog.GetPresetApplication(assignment.Action) == null)
+            {
+                ActionFeedback.ReportFailure(ButtonActionCatalog.GetDisplayName(assignment.Action),
+                    "Windows 未接受此操作。请确认目标应用仍处于前台，或查看应用日志。");
+            }
         }
     }
 

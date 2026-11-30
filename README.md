@@ -77,7 +77,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，用 USB
 
 | 型号 | 普通键在 Windows 上的采集方式 | 语音与实机状态 |
 | :--- | :--- | :--- |
-| **Google Chromecast 遥控器（G9N9N）** | 实测主要依赖 BthPort ETW，从设备的 HID over GATT 通知解码普通键；也兼容有来源句柄的 Raw Input / HID 事件 | ATVV（默认智能切换免提 + 最长约 5 分钟保活）。Windows 11 已验证语音与多枚普通键 |
+| **Google Chromecast 遥控器（G9N9N）** | 实测主要依赖 BthPort ETW，从设备的 HID over GATT 通知解码普通键；也兼容有来源句柄的 Raw Input / HID 事件 | ATVV（默认智能切换免提，默认在语音会话开始后 5 分钟自动停止，可在「通用」调整）。Windows 11 已验证语音与多枚普通键 |
 | **小米蓝牙遥控器 2 Pro（RC003）** | 方向键、确认、主页等走 Raw Input 键盘事件；ETW 补取 Windows 未交付给 Raw Input 的返回、音量加和音量减 | ATVV（按住说话，受固件约 60 秒上限约束）。Windows 11 已验证语音和按键（含上述三个补取键） |
 | **小米蓝牙遥控器 2（RC001）** | 具备小米设备处理路径，具体键位报告待独立验证 | ATVV。Windows 真机验收待补 |
 | **Google TV Streamer 遥控器（GY3LE）** | 代码包含型号与 ETW/HID 采集路径，覆盖范围待独立验证 | ATVV 兼容。Windows 真机验收待补 |

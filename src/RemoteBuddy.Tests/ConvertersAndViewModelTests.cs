@@ -34,7 +34,7 @@ public class ConvertersAndViewModelTests
         public event Action<RemoteDevice>? DeviceDiscovered;
         public event Action<ulong, bool, string>? ConnectionStatusChanged;
         public event Action<ulong>? ConnectedDeviceInformationChanged;
-        public event Action<ulong, float>? AudioLevelChanged { add { } remove { } }
+        public event Action<ulong, float>? AudioLevelChanged;
         public event Action<ulong>? VoiceButtonPressed;
         public event Action<ulong>? VoiceSessionStarted;
         public event Action<ulong>? VoiceSessionEnded;
@@ -50,6 +50,7 @@ public class ConvertersAndViewModelTests
         public void RaiseVoiceButtonPressed(ulong address = 0) => VoiceButtonPressed?.Invoke(address);
         public void RaiseVoiceSessionStarted(ulong address = 0) => VoiceSessionStarted?.Invoke(address);
         public void RaiseVoiceSessionEnded(ulong address = 0) => VoiceSessionEnded?.Invoke(address);
+        public void RaiseAudioLevel(float level) => AudioLevelChanged?.Invoke(0, level);
 
         public void StartScanning() => IsScanning = true;
         public void StopScanning() => IsScanning = false;
@@ -811,6 +812,35 @@ public class ConvertersAndViewModelTests
         var converter = new EnumToDisplayNameConverter();
         Assert.Equal("腾讯 Chatterfly", converter.Convert(TargetInputTool.Chatterfly, typeof(string), null, CultureInfo.InvariantCulture));
         Assert.Equal("其他语音工具", converter.Convert(TargetInputTool.Custom, typeof(string), null, CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void ExternalTranscriptionRequiresDispatchedShortcutAndAudioInTheSameTrial()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-external-{Guid.NewGuid():N}.json"));
+        var bt = new DummyBluetoothManager();
+        using var vm = new OnboardingViewModel(config, bt, WizardMode.Integration);
+        vm.ApplyPreset("Custom");
+        vm.ShortcutText = "Ctrl+Alt+F9";
+        vm.NextStep();
+        vm.ConfirmExternalTranscription = true;
+        vm.IsTranscriptionVerified = true;
+
+        bt.RaiseAudioLevel(0.5f);
+        bt.RaiseVoiceSessionEnded();
+        vm.NextStep();
+        Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+
+        vm.RecordVoiceShortcutDispatch(true);
+        bt.RaiseVoiceSessionEnded();
+        vm.NextStep();
+        Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+
+        vm.RecordVoiceShortcutDispatch(true);
+        bt.RaiseAudioLevel(0.5f);
+        bt.RaiseVoiceSessionEnded();
+        vm.NextStep();
+        Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
     }
 
     [Fact]

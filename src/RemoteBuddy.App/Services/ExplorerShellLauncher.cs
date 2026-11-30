@@ -31,7 +31,7 @@ internal static class ExplorerShellLauncher
     {
         // Mapping actions and their test buttons run on the WPF STA thread.
         if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
-            throw new InvalidOperationException("Explorer launch requires an STA thread.");
+            throw new InvalidOperationException("当前线程无法使用桌面 Explorer 打开目标。请重试。");
 
         // Get the desktop view's Shell application so the launch runs inside Explorer.
         // https://learn.microsoft.com/windows/win32/shell/samples-execinexplorer
@@ -48,7 +48,7 @@ internal static class ExplorerShellLauncher
             desktop = ((IShellWindows)shellWindows).FindWindowSW(
                 ref location, ref root, DesktopWindowClass, out int window, NeedDispatch);
             if (desktop == null || window == 0)
-                throw new InvalidOperationException("The current desktop has no Explorer Shell window.");
+                throw new InvalidOperationException("找不到当前桌面的 Explorer。请确认 Windows 资源管理器正在运行后重试。");
 
             EnsureDesktopIsUnelevated(new IntPtr(window));
 
@@ -85,7 +85,7 @@ internal static class ExplorerShellLauncher
         using (token)
         {
             if (IsElevated(token))
-                throw new InvalidOperationException("The desktop Explorer is running with administrator privileges.");
+                throw new InvalidOperationException("桌面 Explorer 正在以管理员权限运行，无法代为以普通权限启动。");
         }
     }
 

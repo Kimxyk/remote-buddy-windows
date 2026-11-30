@@ -38,6 +38,65 @@ public class ConfigServiceTests : IDisposable
         Assert.NotNull(service.Current);
         Assert.False(service.Current.HasCompletedOnboarding);
         Assert.Empty(service.Current.Devices);
+        Assert.Equal(5, service.Current.VoiceAutoStopMinutes);
+    }
+
+    [Theory]
+    [InlineData(3, 3)]
+    [InlineData(15, 15)]
+    [InlineData(30, 30)]
+    [InlineData(0, 5)]
+    [InlineData(7, 5)]
+    public void VoiceAutoStopMinutesPersistsSupportedValues(int configured, int expected)
+    {
+        string path = Path.Combine(_tempDir, "voice-limit.json");
+        var config = new ConfigService(path);
+        config.Update(settings => settings.VoiceAutoStopMinutes = configured);
+
+        Assert.Equal(expected, new ConfigService(path).Current.VoiceAutoStopMinutes);
+    }
+
+    [Fact]
+    public void PerApplicationMappingPersistsOnlyOverriddenTriggersOnItsRemote()
+    {
+        const string executable = @"C:\Program Files\Browser\browser.exe";
+        var inherited = new ButtonMapping
+        {
+            Button = RemoteButton.Home,
+            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Refresh },
+            DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy }
+        };
+        var edited = inherited.Clone();
+        edited.DoubleClick = ConfiguredButtonAction.Disabled;
+        var profile = new ApplicationButtonProfile { ExecutablePath = executable };
+        profile.SaveButton(inherited, edited);
+        string path = Path.Combine(_tempDir, "application-mapping.json");
+        var config = new ConfigService(path);
+        config.Update(settings => settings.Devices =
+        [
+            new()
+            {
+                Id = "first",
+                Mappings = [inherited, new() { Button = RemoteButton.VolumeUp }],
+                ApplicationButtonProfiles = [profile]
+            },
+            new() { Id = "second", Mappings = [inherited.Clone()] }
+        ]);
+
+        var devices = new ConfigService(path).Current.Devices;
+        var first = devices.Single(device => device.Id == "first");
+        var second = devices.Single(device => device.Id == "second");
+        Assert.Null(Assert.Single(Assert.Single(first.ApplicationButtonProfiles).Overrides).SingleClick);
+        var mapped = first.ResolveButtonMapping(RemoteButton.Home, executable.ToUpperInvariant(), out bool usesOverride)!;
+        Assert.True(usesOverride);
+        Assert.Equal(ButtonAction.Refresh, mapped.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, mapped.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Copy, first.ResolveButtonMapping(RemoteButton.Home, @"C:\Other\browser.exe", out usesOverride)!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.False(usesOverride);
+        Assert.Same(first.Mappings.Single(mapping => mapping.Button == RemoteButton.VolumeUp),
+            first.ResolveButtonMapping(RemoteButton.VolumeUp, executable, out usesOverride));
+        Assert.False(usesOverride);
+        Assert.Equal(ButtonAction.Copy, second.ResolveButtonMapping(RemoteButton.Home, executable)!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
     }
 
     [Fact]

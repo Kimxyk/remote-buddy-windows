@@ -171,20 +171,37 @@ public partial class MappingPage : UserControl
 
     private void ChooseCustomApplication(object sender, RoutedEventArgs e)
     {
-        if (_mappingViewModel == null) return;
+        if (_mappingViewModel is { } vm && PickExecutable(allowAllFiles: true) is { } path)
+            vm.AddCustomApplication(path);
+    }
+
+    private void ChooseMappingApplication(object sender, RoutedEventArgs e)
+    {
+        if (_mappingViewModel is { } vm && PickExecutable(allowAllFiles: false) is { } path)
+            vm.AddApplicationMapping(path);
+    }
+
+    private string? PickExecutable(bool allowAllFiles)
+    {
         var dialog = new OpenFileDialog
         {
             Title = "选择应用程序",
-            Filter = "应用程序 (*.exe)|*.exe|所有文件 (*.*)|*.*",
+            Filter = allowAllFiles ? "应用程序 (*.exe)|*.exe|所有文件 (*.*)|*.*" : "应用程序 (*.exe)|*.exe",
             CheckFileExists = true,
             Multiselect = false
         };
         var owner = Window.GetWindow(this);
         bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
-        if (picked == true && !string.IsNullOrWhiteSpace(dialog.FileName))
-        {
-            _mappingViewModel.AddCustomApplication(dialog.FileName);
-        }
+        return picked == true && !string.IsNullOrWhiteSpace(dialog.FileName) ? dialog.FileName : null;
+    }
+
+    private void RemoveMappingApplication(object sender, RoutedEventArgs e)
+    {
+        if (_mappingViewModel is not { IsApplicationMapping: true } vm) return;
+        var scope = vm.SelectedApplicationScope;
+        if (ConfirmMappingChange($"移除「{scope?.Label}」的专属映射？之后该应用会使用通用映射。", "移除应用映射") &&
+            ReferenceEquals(vm.SelectedApplicationScope, scope))
+            vm.RemoveApplicationMapping();
     }
 
     private void OnSelectCustomAppClick(object sender, RoutedEventArgs e)
@@ -217,8 +234,15 @@ public partial class MappingPage : UserControl
     {
         if (DataContext is not MappingViewModel { SelectedDevice: { } device } vm) return;
         string message = $"此操作将把「{device.Name}」的所有按键动作恢复为出厂默认设置，已录入的自定义快捷键将被清空。此操作无法撤销。";
+        if (ConfirmMappingChange(message, "确认恢复所有默认设置？") && ReferenceEquals(vm.SelectedDevice, device))
+        {
+            vm.ResetToDefaults();
+        }
+    }
+
+    private bool ConfirmMappingChange(string message, string title)
+    {
         var owner = Window.GetWindow(this);
-        const string title = "确认恢复所有默认设置？";
         var mainVm = (owner?.DataContext ?? Application.Current?.MainWindow?.DataContext) as MainViewModel;
         if (mainVm != null) mainVm.IsModalConfirmationOpen = true;
         MessageBoxResult result;
@@ -232,10 +256,7 @@ public partial class MappingPage : UserControl
         {
             if (mainVm != null) mainVm.IsModalConfirmationOpen = false;
         }
-        if (result == MessageBoxResult.Yes && ReferenceEquals(vm.SelectedDevice, device))
-        {
-            vm.ResetToDefaults();
-        }
+        return result == MessageBoxResult.Yes;
     }
 
     private void OnRecordShortcutChecked(object sender, RoutedEventArgs e)

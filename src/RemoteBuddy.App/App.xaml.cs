@@ -95,7 +95,7 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         _configService = new ConfigService();
-        _bluetoothManager = new MultiRemoteBluetoothManager();
+        _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Current.VoiceAutoStopMinutes);
         _mainViewModel = new MainViewModel(_configService, _bluetoothManager);
 
         var mainWindow = new MainWindow { DataContext = _mainViewModel };
@@ -122,7 +122,7 @@ public partial class App : Application
                                 wizard.Activate();
                                 return;
                             }
-                            if (MainWindow is MainWindow mw && _configService?.Current.HasCompletedOnboarding == true)
+                            if (MainWindow is MainWindow mw && _configService?.Current.NeedsInitialOnboarding == false)
                             {
                                 mw.RestoreWindow();
                             }
@@ -141,11 +141,12 @@ public partial class App : Application
 
         _mainViewModel.RequestOpenWizard += ShowWizardWindow;
 
-        if (!_configService.Current.HasCompletedOnboarding)
+        bool showedInitialSetup = _configService.Current.NeedsInitialOnboarding;
+        if (showedInitialSetup)
         {
             AppLogger.Info("First-time setup detected: opening Onboarding wizard", "App");
             ShowWizardWindow(WizardMode.Full);
-            if (!_configService.Current.HasCompletedOnboarding)
+            if (_configService.Current.NeedsInitialOnboarding)
             {
                 AppLogger.Info("First-time setup was not completed, shutting down application.", "App");
                 mainWindow.IsExplicitExit = true;
@@ -155,21 +156,18 @@ public partial class App : Application
             }
         }
 
-        if (_configService.Current.HasCompletedOnboarding)
+        var savedDevices = _configService.Current.Devices
+            .Where(d => d.BluetoothAddress != 0)
+            .DistinctBy(d => d.BluetoothAddress)
+            .ToArray();
+        _bluetoothManager.SetAutoReconnectTargets(savedDevices.Select(d => d.BluetoothAddress));
+        foreach (var device in savedDevices)
         {
-            var savedDevices = _configService.Current.Devices
-                .Where(d => d.BluetoothAddress != 0)
-                .DistinctBy(d => d.BluetoothAddress)
-                .ToArray();
-            _bluetoothManager.SetAutoReconnectTargets(savedDevices.Select(d => d.BluetoothAddress));
-            foreach (var device in savedDevices)
-            {
-                _bluetoothManager.SetDeviceVoiceSettings(device);
-                _ = _bluetoothManager.ConnectAsync(device.BluetoothAddress);
-            }
+            _bluetoothManager.SetDeviceVoiceSettings(device);
+            _ = _bluetoothManager.ConnectAsync(device.BluetoothAddress);
         }
 
-        if (!startMinimized || !_configService.Current.HasCompletedOnboarding)
+        if (!startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding))
         {
             mainWindow.Show();
         }

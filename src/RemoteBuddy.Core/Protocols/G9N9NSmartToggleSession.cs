@@ -15,8 +15,6 @@ public sealed class G9N9NSmartToggleSession
     public const long HoldThresholdMs = 700;
     public const double ReopenTimeoutSeconds = 5.0;
     public const long ReopenTimeoutMs = 5000;
-    public const double MaximumHandsFreeDurationSeconds = 300.0;
-    public const long MaximumHandsFreeDurationMs = 300000;
 
     public enum Phase
     {

@@ -166,6 +166,9 @@ public class ConfigService
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
                 foreach (var dev in parsed.Devices)
                 {
+                    dev.ApplicationButtonProfiles ??= [];
+                    foreach (var profile in dev.ApplicationButtonProfiles)
+                        profile.Overrides ??= [];
                     if (dev.Mappings == null || dev.Mappings.Count == 0)
                     {
                         dev.Mappings = RemoteDevice.CreateDefaultMappings(dev.ModelType);
@@ -402,6 +405,8 @@ public class ConfigService
             ReceiveUpdateNotifications = source.ReceiveUpdateNotifications,
             DiagnosticLoggingEnabled = source.DiagnosticLoggingEnabled,
             HasCompletedOnboarding = source.HasCompletedOnboarding,
+            HasSkippedOnboarding = source.HasSkippedOnboarding,
+            VoiceAutoStopMinutes = source.VoiceAutoStopMinutes,
             CustomMappingEnabled = source.CustomMappingEnabled,
             SelectedDeviceId = source.SelectedDeviceId,
             InputTool = new InputToolConfig
@@ -427,6 +432,7 @@ public class ConfigService
                     ModelType = d.ModelType,
                     Gain = d.Gain,
                     VoiceButtonMode = d.VoiceButtonMode,
+                    ApplicationButtonProfiles = d.ApplicationButtonProfiles.Select(profile => profile.Clone()).ToList(),
                     Mappings = (d.Mappings ?? [])
                         .Select(m => m.Clone())
                         .ToList()

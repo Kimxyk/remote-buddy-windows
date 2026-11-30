@@ -1004,9 +1004,23 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
 
     public event Action? PreferencesChanged;
 
+    public IReadOnlyList<int> VoiceAutoStopOptions => AppConfig.VoiceAutoStopOptions;
+
+    public int VoiceAutoStopMinutes
+    {
+        get => _config.Current.VoiceAutoStopMinutes;
+        set
+        {
+            if (!AppConfig.VoiceAutoStopOptions.Contains(value) || value == VoiceAutoStopMinutes) return;
+            _config.Update(cfg => cfg.VoiceAutoStopMinutes = value);
+            OnPropertyChanged();
+        }
+    }
+
     public void RefreshState()
     {
         SyncFromConfig();
+        OnPropertyChanged(nameof(VoiceAutoStopMinutes));
 
         DriverStatus = VirtualAudioAuditor.GetCachedStatus();
         CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();

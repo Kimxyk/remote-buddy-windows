@@ -31,16 +31,19 @@ public sealed class WindowsApplicationLauncherTests
     public void ExplorerFailureDoesNotStartTargetDirectly()
     {
         var directTargets = new List<string>();
+        var failures = new List<string>();
 
         bool accepted = WindowsApplicationLauncher.TryOpenShellTarget(
             "https://example.com/",
             "open test URL",
             () => true,
             _ => throw new InvalidOperationException("Desktop Shell is unavailable."),
-            directTargets.Add);
+            directTargets.Add,
+            failures.Add);
 
         Assert.False(accepted);
         Assert.Empty(directTargets);
+        Assert.Equal("Desktop Shell is unavailable.", Assert.Single(failures));
     }
 
     [Fact]

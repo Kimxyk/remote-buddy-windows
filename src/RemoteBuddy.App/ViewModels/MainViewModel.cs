@@ -257,7 +257,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return true;
             }
 
-            var menuMapping = dev.Mappings?.FirstOrDefault(m => m.Button == RemoteButton.Menu);
+            string? foregroundPath = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture()?.ExecutablePath;
+            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foregroundPath);
             if (menuMapping != null && HasRemappedNonContextMenuAction(menuMapping))
             {
                 return true;
@@ -1284,25 +1285,34 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var mapping = sourceDevice.Mappings?.FirstOrDefault(m => m.Button == button);
+        if (!isDown)
+        {
+            if (_heldDirectPassthrough.Remove((address, button)) &&
+                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort releasedKey))
+            {
+                NativeInputSender.SendKey(releasedKey, isKeyUp: true);
+            }
+            else if (_gestures.TryGetValue(address, out var receivingGestures))
+            {
+                receivingGestures.HandleUp(button);
+            }
+            return;
+        }
+
+        if (wasDown) return;
+
+        var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
+        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, out bool usesApplicationOverride);
         if (mapping != null &&
             ButtonActionCatalog.IsDirectional(button) &&
             mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
         {
+            if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             if (!RemoteDevice.HasNativeKeyboardNavigation(sourceDevice.ModelType) &&
-                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk))
+                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk) &&
+                _heldDirectPassthrough.Add((address, button)))
             {
-                if (isDown)
-                {
-                    if (_heldDirectPassthrough.Add((address, button)))
-                    {
-                        NativeInputSender.SendKey(vk, isKeyUp: false);
-                    }
-                }
-                else if (_heldDirectPassthrough.Remove((address, button)))
-                {
-                    NativeInputSender.SendKey(vk, isKeyUp: true);
-                }
+                NativeInputSender.SendKey(vk, isKeyUp: false);
             }
             LogButtonRoute("direct passthrough");
             return;
@@ -1310,7 +1320,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!_gestures.TryGetValue(address, out var gestures))
         {
-            if (!isDown) return;
             gestures = new RemoteButtonGestures(ScheduleButtonGesture, (btn, assignment) =>
             {
                 if (_bluetoothManager.IsDeviceReady(address))
@@ -1318,11 +1327,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             });
             _gestures[address] = gestures;
         }
-        if (!isDown) gestures.HandleUp(button);
-        else if (mapping is not null)
+        if (mapping is not null)
         {
             LogButtonRoute("mapping gesture queued");
-            gestures.HandleDown(mapping);
+            if (usesApplicationOverride && foreground is { } target)
+                gestures.HandleDown(mapping, target.IsCurrentApplication, target.ExecutablePath);
+            else
+                gestures.HandleDown(mapping);
         }
         else LogButtonRoute("no mapping assigned");
 
@@ -1676,6 +1687,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("lock screen", NativeInputSender.TryLockWorkStation());
                 break;
 
+            case ButtonAction.MinimizeWindow:
+                LogDispatch("minimize window", NativeInputSender.TryMinimizeForegroundWindow());
+                break;
+
             case ButtonAction.FocusInput:
                 _ = TriggerExplicitInputFocusAsync();
                 LogDispatch("focus input", true);
@@ -1698,11 +1713,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("text snippet", CommonPhraseInserterForTest.InsertText(assignment.Text));
                 break;
 
-            case ButtonAction.OpenUrl when !string.IsNullOrWhiteSpace(assignment.Url):
+            case ButtonAction.OpenUrl:
                 LogDispatch("open url", WindowsApplicationLauncher.OpenUrl(assignment.Url));
                 break;
 
-            case ButtonAction.OpenCustomApplication when !string.IsNullOrWhiteSpace(assignment.ApplicationProfileId):
+            case ButtonAction.OpenCustomApplication:
                 var profile = _configService.Current.CustomApplications.FirstOrDefault(a =>
                     string.Equals(a.Id, assignment.ApplicationProfileId, StringComparison.Ordinal));
                 LogDispatch("open custom application", WindowsApplicationLauncher.LaunchOrActivateCustom(profile));
@@ -1733,6 +1748,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ? lastDown.Source.ToString()
                 : "unknown";
             AppLogger.Info($"Mapped {action}: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}{details}, sent={sent}", "MainViewModel");
+            if (!sent && assignment.Action is not (ButtonAction.OpenUrl or ButtonAction.OpenCustomApplication) &&
+                ButtonActionCatalog.GetPresetApplication(assignment.Action) == null)
+            {
+                ActionFeedback.ReportFailure(ButtonActionCatalog.GetDisplayName(assignment.Action),
+                    "Windows 未接受此操作。请确认目标应用仍处于前台，或查看应用日志。");
+            }
         }
     }
 

@@ -219,7 +219,19 @@
                 <TextBlock Text="真实输入法转写验收" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,10"/>
                 <TextBlock Text="{Binding TranscriptionInstructions}" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
                 <TextBox Text="{Binding TranscriptionTestText, UpdateSourceTrigger=PropertyChanged}" IsKeyboardFocusWithinChanged="OnTranscriptionFocusChanged" Height="70" Background="#111" Foreground="#FFF" FontSize="14" Padding="10" TextWrapping="Wrap" Margin="0,0,0,14"/>
-                <CheckBox Content="我已确认上述输入法转写结果正确" IsChecked="{Binding IsTranscriptionVerified}" Foreground="#FFF"/>
+                <CheckBox Content="第三方工具在自己的窗口显示结果" IsChecked="{Binding ConfirmExternalTranscription}"
+                          Visibility="{Binding CanConfirmExternalTranscription, Converter={StaticResource BoolToVisibilityConverter}}"
+                          Foreground="#FFF" Margin="0,0,0,8"/>
+                <CheckBox Content="我已核对本次语音测试的转写结果" IsChecked="{Binding IsTranscriptionVerified}" Foreground="#FFF"/>
+                <TextBlock Text="{Binding VoiceVerificationReadiness}" Margin="0,12,0,0" TextWrapping="Wrap"
+                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                <WrapPanel Margin="0,10,0,0">
+                    <Button Content="重新检查音频" Command="{Binding RefreshDriverStatusCommand}" Margin="0,0,8,0"/>
+                    <Button Content="测试 VB-CABLE 环回" Command="{Binding TestCableLoopbackCommand}" Margin="0,0,8,0"/>
+                    <Button Content="语音输入帮助" Command="{Binding OpenVoiceVerificationHelpCommand}"/>
+                </WrapPanel>
+                <TextBlock Text="{Binding CableLoopbackMessage}" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Foreground="{StaticResource SecondaryTextBrush}"/>
             </StackPanel>
 
             <!-- Step 8: Completion -->
@@ -238,6 +250,9 @@
                 <DockPanel LastChildFill="False">
                     <Button Content="上一步" DockPanel.Dock="Left" Width="100" Command="{Binding PreviousStepCommand}" IsEnabled="{Binding CanGoPrevious}"/>
                     <Button Content="{Binding NextButtonText}" DockPanel.Dock="Right" Width="120" Background="#007ACC" Command="{Binding NextStepCommand}"/>
+                    <Button Content="跳过设置" DockPanel.Dock="Right" Margin="0,0,8,0" Padding="12,4"
+                            Command="{Binding SkipSetupCommand}"
+                            Visibility="{Binding CanSkipSetup, Converter={StaticResource BoolToVisibilityConverter}}"/>
                 </DockPanel>
             </Border>
         </StackPanel>

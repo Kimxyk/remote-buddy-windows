@@ -201,6 +201,22 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     private List<ButtonMapping> _mappings = CreateDefaultMappings(RemoteModelType.Unknown);
 
+    public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath) =>
+        ResolveButtonMapping(button, applicationPath, out _);
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, out bool usesApplicationOverride)
+    {
+        var inherited = Mappings?.FirstOrDefault(mapping => mapping.Button == button);
+        var profile = ApplicationButtonProfiles.FirstOrDefault(profile => profile.Matches(applicationPath));
+        usesApplicationOverride = false;
+        if (profile == null) return inherited;
+
+        var resolved = profile.Resolve(inherited ?? new ButtonMapping { Button = button }, out usesApplicationOverride);
+        return usesApplicationOverride ? resolved : inherited;
+    }
+
     public static bool HasNativeKeyboardNavigation(RemoteModelType type) =>
         type is RemoteModelType.XiaomiRC001
             or RemoteModelType.XiaomiRC003
@@ -328,6 +344,17 @@ public class InputToolConfig
 
 public class AppConfig
 {
+    public const int DefaultVoiceAutoStopMinutes = 5;
+    public static IReadOnlyList<int> VoiceAutoStopOptions { get; } = Array.AsReadOnly(new[] { 3, 5, 10, 15, 30 });
+
+    private int _voiceAutoStopMinutes = DefaultVoiceAutoStopMinutes;
+    public int VoiceAutoStopMinutes
+    {
+        get => Volatile.Read(ref _voiceAutoStopMinutes);
+        set => Volatile.Write(ref _voiceAutoStopMinutes,
+            VoiceAutoStopOptions.Contains(value) ? value : DefaultVoiceAutoStopMinutes);
+    }
+
     public int Version { get; set; } = 1;
     public string Language { get; set; } = "system"; // "system", "zh-CN", "en-US"
     public bool LaunchAtStartup { get; set; } = false;
@@ -335,6 +362,9 @@ public class AppConfig
     public bool ReceiveUpdateNotifications { get; set; } = true;
     public bool DiagnosticLoggingEnabled { get; set; } = true;
     public bool HasCompletedOnboarding { get; set; } = false;
+    public bool HasSkippedOnboarding { get; set; }
+    [JsonIgnore]
+    public bool NeedsInitialOnboarding => !HasCompletedOnboarding && !HasSkippedOnboarding;
     public bool CustomMappingEnabled { get; set; } = true;
 
     public InputToolConfig InputTool { get; set; } = new();

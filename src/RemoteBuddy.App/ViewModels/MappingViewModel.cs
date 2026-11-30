@@ -373,7 +373,10 @@ public partial class MappingViewModel : ObservableObject
     public bool IsNativeKeyboardLocked =>
         EditingButton is { } lockedBtn && IsNativeKeyboardPassthrough(lockedBtn);
     public bool CanRestoreEditingDefault =>
-        !IsNativeKeyboardLocked && EditingTrigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress;
+        !IsNativeKeyboardLocked && EditingButton is { } button && EditingTrigger is { } trigger &&
+        (ActiveApplicationProfile is { } profile
+            ? profile.OverridesTrigger(button, trigger)
+            : trigger is ButtonTrigger.SingleClick or ButtonTrigger.LongPress);
     public bool CanClearEditingAction => !IsNativeKeyboardLocked;
 
     public string EditingButtonDisplayName => EditingButton is { } b ? MappingItemViewModel.GetButtonDisplayName(b) : string.Empty;
@@ -486,6 +489,7 @@ public partial class MappingViewModel : ObservableObject
         _customMappingEnabled = config.Current.CustomMappingEnabled;
         SyncDevicesCollection();
         _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
+        RefreshApplicationScopes();
         LoadMappings();
     }
 
@@ -514,6 +518,7 @@ public partial class MappingViewModel : ObservableObject
     {
         EditingButton = null;
         EditingTrigger = null;
+        RefreshApplicationScopes();
         OnPropertyChanged(nameof(DeviceNote));
         OnPropertyChanged(nameof(MappingStatusText));
         OnPropertyChanged(nameof(IsG9N9N));
@@ -691,10 +696,12 @@ public partial class MappingViewModel : ObservableObject
     public void RestoreDefaultAction()
     {
         if (IsNativeKeyboardLocked || EditingButton is not { } btn || EditingTrigger is not { } trig || SelectedDevice == null) return;
-        if (trig == ButtonTrigger.DoubleClick) return;
+        if (trig == ButtonTrigger.DoubleClick && !IsApplicationMapping) return;
         if (GetEditingGesture() is not { } gesture) return;
 
-        var def = RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
+        var def = IsApplicationMapping
+            ? SelectedDevice.ResolveButtonMapping(btn, null)?.GetConfiguredAction(trig) ?? ConfiguredButtonAction.Disabled
+            : RemoteDevice.GetDefaultAction(SelectedDevice.ModelType, btn, trig);
         gesture.SetConfigured(def);
         var visibleFilters = ButtonActionCatalog.GetVisibleCategories(btn, trig);
         var targetCat = ButtonActionCatalog.GetCategory(def.Action);
@@ -772,9 +779,10 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void TestOpenUrl()
     {
-        bool ok = WindowsApplicationLauncher.OpenUrl(UrlInput);
+        string? failure = null;
+        bool ok = WindowsApplicationLauncher.OpenUrl(UrlInput, reason => failure = reason);
         IsUrlTestSuccess = ok;
-        UrlTestFeedback = ok ? "已尝试打开目标链接。" : "无法打开该链接，请确认本机已安装对应应用或网址有效。";
+        UrlTestFeedback = ok ? "已尝试打开目标链接。" : failure ?? "无法打开该链接。";
     }
 
     public void AddCustomApplication(string executablePath)
@@ -957,6 +965,7 @@ public partial class MappingViewModel : ObservableObject
 
     public void ResetToDefaults()
     {
+        if (IsApplicationMapping) return;
         var selectedDev = SelectedDevice;
         if (selectedDev != null && _config.Current.Devices.Contains(selectedDev))
         {
@@ -1087,7 +1096,8 @@ public partial class MappingViewModel : ObservableObject
         var selectedDev = SelectedDevice;
         if (selectedDev != null)
         {
-            if (_drafts.TryGetValue(selectedDev.Id, out var draft))
+            var profile = ActiveApplicationProfile;
+            if (profile == null && _drafts.TryGetValue(selectedDev.Id, out var draft))
             {
                 foreach (var item in draft) CurrentMappings.Add(item);
                 SelectedMapping = CurrentMappings.FirstOrDefault(m => m.Button == RemoteButton.Ok)
@@ -1115,10 +1125,13 @@ public partial class MappingViewModel : ObservableObject
             {
                 var mapping = ownerMappings.FirstOrDefault(m => m.Button == button)
                     ?? new ButtonMapping { Button = button };
+                if (profile != null) mapping = profile.Resolve(mapping).Clone();
                 mapping.MigrateLegacyIfNeeded();
-                CurrentMappings.Add(new MappingItemViewModel(mapping, () => OnMappingItemModified(owner), owner.Id));
+                CurrentMappings.Add(new MappingItemViewModel(mapping, profile == null
+                    ? () => OnMappingItemModified(owner)
+                    : () => SaveApplicationMapping(owner, profile, mapping), owner.Id));
             }
-            _drafts[owner.Id] = CurrentMappings.ToList();
+            if (profile == null) _drafts[owner.Id] = CurrentMappings.ToList();
         }
 
         SelectedMapping = CurrentMappings.FirstOrDefault(m => m.Button == RemoteButton.Ok)
@@ -1192,6 +1205,7 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void SaveMappings()
     {
+        if (IsApplicationMapping) return;
         var selectedDev = SelectedDevice;
         if (selectedDev != null && _config.Current.Devices.Contains(selectedDev))
         {

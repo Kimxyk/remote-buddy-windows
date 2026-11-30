@@ -11,5 +11,8 @@ internal static class AppLinks
     internal const string InputMethodsFaqUrl = "https://remote.zfdang.com/faq.html#input-methods";
     internal const string ApplicationIntegrationFaqUrl = "https://remote.zfdang.com/faq.html#integrations";
 
-    internal static void OpenExternalUrl(string? url) => WindowsApplicationLauncher.OpenUrl(url);
+    internal static void OpenExternalUrl(string? url)
+    {
+        if (!string.IsNullOrWhiteSpace(url)) WindowsApplicationLauncher.OpenUrl(url);
+    }
 }

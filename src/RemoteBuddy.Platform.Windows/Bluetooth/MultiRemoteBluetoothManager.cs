@@ -28,11 +28,13 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     private readonly Action<RemoteDevice> _scannerDiscoveredHandler;
     private readonly WinRtBluetoothConnectionWatcher _connectionWatcher = new();
     private readonly BluetoothAutoReconnectCoordinator _autoReconnect;
+    private readonly Func<int>? _getVoiceAutoStopMinutes;
     private ulong _lastAddress;
     private int _disposed;
 
-    public MultiRemoteBluetoothManager()
+    public MultiRemoteBluetoothManager(Func<int>? getVoiceAutoStopMinutes = null)
     {
+        _getVoiceAutoStopMinutes = getVoiceAutoStopMinutes;
         _scannerDiscoveredHandler = device => DeviceDiscovered?.Invoke(device);
         _scanner.DeviceDiscovered += _scannerDiscoveredHandler;
         _autoReconnect = new BluetoothAutoReconnectCoordinator(
@@ -131,7 +133,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (_remotes.TryGetValue(address, out var existing)) return existing.Remote;
 
-            var remote = new WinRtBluetoothManager(_voice);
+            var remote = new WinRtBluetoothManager(_voice, _getVoiceAutoStopMinutes);
             if (_voiceSettings.TryGetValue(address, out var savedSettings))
             {
                 remote.CurrentGain = savedSettings.Gain;

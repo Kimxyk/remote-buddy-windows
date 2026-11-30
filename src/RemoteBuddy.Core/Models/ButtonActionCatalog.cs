@@ -45,6 +45,7 @@ public enum ButtonAction
     ArrowRight = 32,
     ScrollUp = 33,
     ScrollDown = 34,
+    MinimizeWindow = 35,
 
     // System & Media
     AppSwitcher = 50,
@@ -276,7 +277,7 @@ public static class ButtonActionCatalog
                 ButtonAction.SelectAll or ButtonAction.Undo or ButtonAction.Redo or ButtonAction.Find or
                 ButtonAction.Save or ButtonAction.Refresh or ButtonAction.CloseWindow or ButtonAction.QuitApp or
                 ButtonAction.ArrowUp or ButtonAction.ArrowDown or ButtonAction.ArrowLeft or ButtonAction.ArrowRight or
-                ButtonAction.ScrollUp or ButtonAction.ScrollDown => ButtonActionCategory.BasicKeys,
+                ButtonAction.ScrollUp or ButtonAction.ScrollDown or ButtonAction.MinimizeWindow => ButtonActionCategory.BasicKeys,
             ButtonAction.AppSwitcher or ButtonAction.TaskView or ButtonAction.ShowDesktop or
                 ButtonAction.NotificationCenter or ButtonAction.SystemSearch or ButtonAction.DesktopLeft or
                 ButtonAction.DesktopRight or ButtonAction.LockScreen or ButtonAction.Screenshot or
@@ -323,6 +324,7 @@ public static class ButtonActionCatalog
         ButtonAction.Save => "保存",
         ButtonAction.Refresh => "刷新",
         ButtonAction.CloseWindow => "关闭窗口",
+        ButtonAction.MinimizeWindow => "最小化窗口",
         ButtonAction.QuitApp => "退出应用",
         ButtonAction.ArrowUp => "方向上",
         ButtonAction.ArrowDown => "方向下",

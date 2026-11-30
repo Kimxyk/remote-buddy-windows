@@ -101,6 +101,25 @@ public static class NativeInputSender
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool LockWorkStation();
 
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int GetWindowLongW(nint window, int index);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(nint window, int command);
+
+    public static bool TryMinimizeForegroundWindow()
+    {
+        const int windowStyleIndex = -16;
+        const int minimizeBox = 0x00020000;
+        const int minimize = 6;
+        nint window = GetForegroundWindow();
+        return window != 0 && (GetWindowLongW(window, windowStyleIndex) & minimizeBox) != 0 &&
+            window == GetForegroundWindow() && ShowWindowAsync(window, minimize);
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
 

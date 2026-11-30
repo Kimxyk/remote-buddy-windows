@@ -39,6 +39,8 @@ public sealed class ButtonActionCatalogTests
         Assert.DoesNotContain(ButtonAction.Disabled, actions);
         Assert.DoesNotContain(ButtonAction.RepeatSingleClick, actions);
         Assert.Equal(ButtonAction.OpenCustomApplication, actions[^1]);
+        Assert.Contains(ButtonAction.MinimizeWindow, actions);
+        Assert.Equal(ButtonActionCategory.BasicKeys, ButtonActionCatalog.GetCategory(ButtonAction.MinimizeWindow));
     }
 
     [Theory]

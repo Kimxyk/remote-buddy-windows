@@ -1676,6 +1676,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("lock screen", NativeInputSender.TryLockWorkStation());
                 break;
 
+            case ButtonAction.MinimizeWindow:
+                LogDispatch("minimize window", NativeInputSender.TryMinimizeForegroundWindow());
+                break;
+
             case ButtonAction.FocusInput:
                 _ = TriggerExplicitInputFocusAsync();
                 LogDispatch("focus input", true);

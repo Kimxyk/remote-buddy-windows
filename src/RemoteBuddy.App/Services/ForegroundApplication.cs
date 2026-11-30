@@ -7,16 +7,30 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RemoteBuddy.App.Services;
 
-internal readonly record struct ForegroundApplication(nint Window, uint ProcessId, string? ExecutablePath)
+internal readonly record struct ForegroundApplication(uint ProcessId, string? ExecutablePath)
 {
     public static ForegroundApplication? Capture()
     {
         nint window = GetForegroundWindow();
         if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0) return null;
 
+        return new(processId, ReadExecutablePath(processId));
+    }
+
+    public bool IsCurrentApplication()
+    {
+        nint window = GetForegroundWindow();
+        if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0) return false;
+
+        return processId == ProcessId || (ExecutablePath is not null &&
+            string.Equals(ExecutablePath, ReadExecutablePath(processId), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? ReadExecutablePath(uint processId)
+    {
         const uint queryLimitedInformation = 0x1000;
         using var process = OpenProcess(queryLimitedInformation, false, processId);
-        if (process.IsInvalid) return new(window, processId, null);
+        if (process.IsInvalid) return null;
 
         var path = new StringBuilder(1024);
         int length = path.Capacity;
@@ -28,11 +42,8 @@ internal readonly record struct ForegroundApplication(nint Window, uint ProcessI
             found = QueryFullProcessImageNameW(process, 0, path, ref length);
         }
 
-        return new(window, processId, found ? path.ToString() : null);
+        return found ? path.ToString() : null;
     }
-
-    public bool IsCurrent() => GetForegroundWindow() == Window &&
-        GetWindowThreadProcessId(Window, out uint processId) != 0 && processId == ProcessId;
 
     [DllImport("user32.dll")]
     private static extern nint GetForegroundWindow();

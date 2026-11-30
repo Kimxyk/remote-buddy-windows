@@ -24,7 +24,7 @@ public sealed class RemoteButtonGestures
         _execute = execute;
     }
 
-    private sealed class Press(ButtonMapping mapping, Func<bool>? stillForeground)
+    private sealed class Press(ButtonMapping mapping, Func<bool>? stillForeground, string? applicationScope)
     {
         public RemoteButton Button => mapping.Button;
         public ConfiguredButtonAction SingleClick { get; } = mapping.GetEffectiveAction(ButtonTrigger.SingleClick);
@@ -35,6 +35,7 @@ public sealed class RemoteButtonGestures
         public bool FiredOnPress { get; set; }
         public Action? CancelTimer { get; set; }
         public bool CanDispatch => stillForeground?.Invoke() != false;
+        public string? ApplicationScope { get; } = applicationScope;
         public bool Repeats =>
             LongPress.Action == ButtonAction.RepeatSingleClick &&
             SingleClick.Action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough);
@@ -50,7 +51,7 @@ public sealed class RemoteButtonGestures
 
     private readonly Dictionary<RemoteButton, Press> _presses = new();
 
-    public void HandleDown(ButtonMapping mapping, Func<bool>? stillForeground = null)
+    public void HandleDown(ButtonMapping mapping, Func<bool>? stillForeground = null, string? applicationScope = null)
     {
         var single = mapping.GetEffectiveAction(ButtonTrigger.SingleClick);
         if (single.Action == ButtonAction.DirectPassthrough)
@@ -59,7 +60,8 @@ public sealed class RemoteButtonGestures
         }
 
         var button = mapping.Button;
-        if (_presses.TryGetValue(button, out var pending) && !pending.IsDown && !pending.CanDispatch)
+        if (_presses.TryGetValue(button, out var pending) && !pending.IsDown &&
+            (!string.Equals(pending.ApplicationScope, applicationScope, StringComparison.OrdinalIgnoreCase) || !pending.CanDispatch))
             CancelButton(button);
 
         if (_presses.TryGetValue(button, out var press))
@@ -71,7 +73,7 @@ public sealed class RemoteButtonGestures
         }
         else
         {
-            press = new Press(mapping, stillForeground);
+            press = new Press(mapping, stillForeground, applicationScope);
             _presses.Add(button, press);
             if (!press.HasDoubleClick && !press.HasLongPress)
             {

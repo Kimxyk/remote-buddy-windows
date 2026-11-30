@@ -203,11 +203,18 @@ public partial class RemoteDevice : ObservableObject
 
     public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
 
-    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath)
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath) =>
+        ResolveButtonMapping(button, applicationPath, out _);
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, out bool usesApplicationOverride)
     {
         var inherited = Mappings?.FirstOrDefault(mapping => mapping.Button == button);
         var profile = ApplicationButtonProfiles.FirstOrDefault(profile => profile.Matches(applicationPath));
-        return profile == null ? inherited : profile.Resolve(inherited ?? new ButtonMapping { Button = button });
+        usesApplicationOverride = false;
+        if (profile == null) return inherited;
+
+        var resolved = profile.Resolve(inherited ?? new ButtonMapping { Button = button }, out usesApplicationOverride);
+        return usesApplicationOverride ? resolved : inherited;
     }
 
     public static bool HasNativeKeyboardNavigation(RemoteModelType type) =>

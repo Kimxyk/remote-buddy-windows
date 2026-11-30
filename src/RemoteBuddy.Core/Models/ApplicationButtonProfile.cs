@@ -11,10 +11,18 @@ public sealed class ApplicationButtonProfile
     public bool Matches(string? path) => !string.IsNullOrEmpty(path) &&
         string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase);
 
-    public ButtonMapping Resolve(ButtonMapping inherited)
+    public ButtonMapping Resolve(ButtonMapping inherited) => Resolve(inherited, out _);
+
+    internal ButtonMapping Resolve(ButtonMapping inherited, out bool usesOverride)
     {
         var overrides = Overrides.FirstOrDefault(mapping => mapping.Button == inherited.Button);
-        if (overrides == null) return inherited;
+        if (overrides == null || (overrides.SingleClick == null && overrides.DoubleClick == null && overrides.LongPress == null))
+        {
+            usesOverride = false;
+            return inherited;
+        }
+
+        usesOverride = true;
         return new ButtonMapping
         {
             Button = inherited.Button,

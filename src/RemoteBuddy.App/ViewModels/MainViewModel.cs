@@ -1302,7 +1302,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
-        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath);
+        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, out bool usesApplicationOverride);
         if (mapping != null &&
             ButtonActionCatalog.IsDirectional(button) &&
             mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
@@ -1330,7 +1330,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (mapping is not null)
         {
             LogButtonRoute("mapping gesture queued");
-            gestures.HandleDown(mapping, foreground is { } target ? target.IsCurrent : null);
+            if (usesApplicationOverride && foreground is { } target)
+                gestures.HandleDown(mapping, target.IsCurrentApplication, target.ExecutablePath);
+            else
+                gestures.HandleDown(mapping);
         }
         else LogButtonRoute("no mapping assigned");
 

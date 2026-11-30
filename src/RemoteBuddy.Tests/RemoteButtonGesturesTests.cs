@@ -97,6 +97,37 @@ public sealed class RemoteButtonGesturesTests
     }
 
     [Fact]
+    public void GeneralAndApplicationSpecificClicksDoNotCombine()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy };
+        fixture.Tap();
+
+        var scoped = fixture.Mapping.Clone();
+        scoped.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ScrollDown };
+        fixture.Gestures.HandleDown(scoped, () => true, @"C:\Browser\browser.exe");
+        fixture.Up();
+        fixture.Advance(300);
+
+        Assert.Equal([ButtonAction.ScrollDown], fixture.Fired);
+    }
+
+    [Fact]
+    public void TwoWindowsOfTheSameApplicationCanCompleteOneDoubleClick()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy };
+        fixture.Gestures.HandleDown(fixture.Mapping, () => true, @"C:\Browser\browser.exe");
+        fixture.Up();
+
+        fixture.Gestures.HandleDown(fixture.Mapping, () => true, @"c:\browser\Browser.exe");
+        fixture.Up();
+        fixture.Advance(300);
+
+        Assert.Equal([ButtonAction.Copy], fixture.Fired);
+    }
+
+    [Fact]
     public void LongPressFiresOnceAndSuppressesBothClicksOnRelease()
     {
         var fixture = new Fixture();

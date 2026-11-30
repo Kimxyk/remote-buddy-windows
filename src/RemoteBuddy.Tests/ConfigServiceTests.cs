@@ -74,7 +74,12 @@ public class ConfigServiceTests : IDisposable
         var config = new ConfigService(path);
         config.Update(settings => settings.Devices =
         [
-            new() { Id = "first", Mappings = [inherited], ApplicationButtonProfiles = [profile] },
+            new()
+            {
+                Id = "first",
+                Mappings = [inherited, new() { Button = RemoteButton.VolumeUp }],
+                ApplicationButtonProfiles = [profile]
+            },
             new() { Id = "second", Mappings = [inherited.Clone()] }
         ]);
 
@@ -82,10 +87,15 @@ public class ConfigServiceTests : IDisposable
         var first = devices.Single(device => device.Id == "first");
         var second = devices.Single(device => device.Id == "second");
         Assert.Null(Assert.Single(Assert.Single(first.ApplicationButtonProfiles).Overrides).SingleClick);
-        var mapped = first.ResolveButtonMapping(RemoteButton.Home, executable.ToUpperInvariant())!;
+        var mapped = first.ResolveButtonMapping(RemoteButton.Home, executable.ToUpperInvariant(), out bool usesOverride)!;
+        Assert.True(usesOverride);
         Assert.Equal(ButtonAction.Refresh, mapped.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
         Assert.Equal(ButtonAction.Disabled, mapped.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
-        Assert.Equal(ButtonAction.Copy, first.ResolveButtonMapping(RemoteButton.Home, @"C:\Other\browser.exe")!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Copy, first.ResolveButtonMapping(RemoteButton.Home, @"C:\Other\browser.exe", out usesOverride)!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.False(usesOverride);
+        Assert.Same(first.Mappings.Single(mapping => mapping.Button == RemoteButton.VolumeUp),
+            first.ResolveButtonMapping(RemoteButton.VolumeUp, executable, out usesOverride));
+        Assert.False(usesOverride);
         Assert.Equal(ButtonAction.Copy, second.ResolveButtonMapping(RemoteButton.Home, executable)!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
     }
 

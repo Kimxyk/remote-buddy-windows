@@ -6,6 +6,10 @@
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- .NET 10 marks the apphost (including the single-file host) CET-compatible by
+         default. Older Windows 10 builds without CET kernel support terminate at
+         startup with exit code 0x80131506 before managed code can run. -->
+    <CETCompat>false</CETCompat>
   </PropertyGroup>
 
   <ItemGroup>

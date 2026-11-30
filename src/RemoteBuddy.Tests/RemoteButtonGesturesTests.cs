@@ -78,6 +78,25 @@ public sealed class RemoteButtonGesturesTests
     }
 
     [Fact]
+    public void ForegroundChangeDiscardsPendingClickAndStartsNewGesture()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy };
+        int foreground = 1;
+        fixture.Gestures.HandleDown(fixture.Mapping, () => foreground == 1);
+        fixture.Up();
+
+        foreground = 2;
+        var second = fixture.Mapping.Clone();
+        second.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.ScrollDown };
+        fixture.Gestures.HandleDown(second, () => foreground == 2);
+        fixture.Up();
+        fixture.Advance(300);
+
+        Assert.Equal([ButtonAction.ScrollDown], fixture.Fired);
+    }
+
+    [Fact]
     public void LongPressFiresOnceAndSuppressesBothClicksOnRelease()
     {
         var fixture = new Fixture();

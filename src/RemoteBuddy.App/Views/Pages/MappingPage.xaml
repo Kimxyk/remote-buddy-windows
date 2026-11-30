@@ -77,6 +77,19 @@
                                FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                Visibility="{Binding IsXiaomi, Converter={StaticResource BoolToVisibilityConverter}}"/>
 
+                    <WrapPanel Margin="0,0,0,14">
+                        <TextBlock Text="应用范围" Margin="0,0,8,0" VerticalAlignment="Center"
+                                   Foreground="{StaticResource PrimaryTextBrush}"/>
+                        <ComboBox ItemsSource="{Binding ApplicationScopes}" SelectedItem="{Binding SelectedApplicationScope, Mode=TwoWay}"
+                                  DisplayMemberPath="Label" MinWidth="155" MaxWidth="250" Margin="0,0,8,0"
+                                  AutomationProperties.Name="按键映射的应用范围" ToolTip="{Binding ApplicationMappingPath}"/>
+                        <Button Content="添加应用…" Click="ChooseMappingApplication" Margin="0,0,8,0" Padding="10,5"/>
+                        <Button Content="应用浏览器预设" Command="{Binding ApplyBrowserMappingCommand}" Margin="0,0,8,0" Padding="10,5"
+                                Visibility="{Binding CanApplyBrowserMapping, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <Button Content="移除应用映射" Click="RemoveMappingApplication" Padding="10,5"
+                                Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    </WrapPanel>
+
                     <!-- Visual Remote Mapping Canvas -->
                     <Border Background="#23252A" BorderBrush="{StaticResource BorderColorBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
                         <controls:RemoteMappingCanvasControl x:Name="MappingCanvasControl"/>
@@ -90,10 +103,9 @@
                             <!-- Editor Header -->
                             <DockPanel LastChildFill="True" Margin="0,0,0,12">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button Content="恢复此项默认" Padding="10,5" Margin="0,0,8,0"
+                                    <Button Content="{Binding RestoreEditingActionLabel}" Padding="10,5" Margin="0,0,8,0"
                                             Visibility="{Binding CanRestoreEditingDefault, Converter={StaticResource BoolToVisibilityConverter}}"
-                                            Command="{Binding RestoreDefaultActionCommand}"
-                                            ToolTip="将当前触发条件的动作恢复为出厂默认设置"/>
+                                            Command="{Binding RestoreDefaultActionCommand}"/>
                                     <Button Content="清除设置" Padding="10,5" Margin="0,0,8,0"
                                             Visibility="{Binding CanClearEditingAction, Converter={StaticResource BoolToVisibilityConverter}}"
                                             Command="{Binding ClearEditingActionCommand}"
@@ -446,7 +458,8 @@
                     </Border>
 
                     <!-- Reset All Defaults Card -->
-                    <Border Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource BorderColorBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                    <Border Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource BorderColorBrush}" BorderThickness="1" CornerRadius="10" Padding="16,12"
+                            Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}">
                         <DockPanel LastChildFill="True">
                             <Button DockPanel.Dock="Right" Content="↺ 恢复所有按键的默认设置" Padding="12,6" VerticalAlignment="Center"
                                     Background="#382326" BorderBrush="#D07578" Foreground="#FFD0D0"

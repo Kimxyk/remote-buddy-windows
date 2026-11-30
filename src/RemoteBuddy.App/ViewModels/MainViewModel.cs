@@ -257,7 +257,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return true;
             }
 
-            var menuMapping = dev.Mappings?.FirstOrDefault(m => m.Button == RemoteButton.Menu);
+            string? foregroundPath = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture()?.ExecutablePath;
+            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foregroundPath);
             if (menuMapping != null && HasRemappedNonContextMenuAction(menuMapping))
             {
                 return true;
@@ -1284,25 +1285,34 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var mapping = sourceDevice.Mappings?.FirstOrDefault(m => m.Button == button);
+        if (!isDown)
+        {
+            if (_heldDirectPassthrough.Remove((address, button)) &&
+                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort releasedKey))
+            {
+                NativeInputSender.SendKey(releasedKey, isKeyUp: true);
+            }
+            else if (_gestures.TryGetValue(address, out var receivingGestures))
+            {
+                receivingGestures.HandleUp(button);
+            }
+            return;
+        }
+
+        if (wasDown) return;
+
+        var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
+        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath);
         if (mapping != null &&
             ButtonActionCatalog.IsDirectional(button) &&
             mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
         {
+            if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             if (!RemoteDevice.HasNativeKeyboardNavigation(sourceDevice.ModelType) &&
-                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk))
+                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk) &&
+                _heldDirectPassthrough.Add((address, button)))
             {
-                if (isDown)
-                {
-                    if (_heldDirectPassthrough.Add((address, button)))
-                    {
-                        NativeInputSender.SendKey(vk, isKeyUp: false);
-                    }
-                }
-                else if (_heldDirectPassthrough.Remove((address, button)))
-                {
-                    NativeInputSender.SendKey(vk, isKeyUp: true);
-                }
+                NativeInputSender.SendKey(vk, isKeyUp: false);
             }
             LogButtonRoute("direct passthrough");
             return;
@@ -1310,7 +1320,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!_gestures.TryGetValue(address, out var gestures))
         {
-            if (!isDown) return;
             gestures = new RemoteButtonGestures(ScheduleButtonGesture, (btn, assignment) =>
             {
                 if (_bluetoothManager.IsDeviceReady(address))
@@ -1318,11 +1327,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             });
             _gestures[address] = gestures;
         }
-        if (!isDown) gestures.HandleUp(button);
-        else if (mapping is not null)
+        if (mapping is not null)
         {
             LogButtonRoute("mapping gesture queued");
-            gestures.HandleDown(mapping);
+            gestures.HandleDown(mapping, foreground is { } target ? target.IsCurrent : null);
         }
         else LogButtonRoute("no mapping assigned");
 

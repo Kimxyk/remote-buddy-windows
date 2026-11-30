@@ -201,6 +201,15 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     private List<ButtonMapping> _mappings = CreateDefaultMappings(RemoteModelType.Unknown);
 
+    public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath)
+    {
+        var inherited = Mappings?.FirstOrDefault(mapping => mapping.Button == button);
+        var profile = ApplicationButtonProfiles.FirstOrDefault(profile => profile.Matches(applicationPath));
+        return profile == null ? inherited : profile.Resolve(inherited ?? new ButtonMapping { Button = button });
+    }
+
     public static bool HasNativeKeyboardNavigation(RemoteModelType type) =>
         type is RemoteModelType.XiaomiRC001
             or RemoteModelType.XiaomiRC003

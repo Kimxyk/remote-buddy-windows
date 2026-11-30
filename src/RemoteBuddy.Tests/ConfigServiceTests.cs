@@ -57,6 +57,39 @@ public class ConfigServiceTests : IDisposable
     }
 
     [Fact]
+    public void PerApplicationMappingPersistsOnlyOverriddenTriggersOnItsRemote()
+    {
+        const string executable = @"C:\Program Files\Browser\browser.exe";
+        var inherited = new ButtonMapping
+        {
+            Button = RemoteButton.Home,
+            SingleClick = new ConfiguredButtonAction { Action = ButtonAction.Refresh },
+            DoubleClick = new ConfiguredButtonAction { Action = ButtonAction.Copy }
+        };
+        var edited = inherited.Clone();
+        edited.DoubleClick = ConfiguredButtonAction.Disabled;
+        var profile = new ApplicationButtonProfile { ExecutablePath = executable };
+        profile.SaveButton(inherited, edited);
+        string path = Path.Combine(_tempDir, "application-mapping.json");
+        var config = new ConfigService(path);
+        config.Update(settings => settings.Devices =
+        [
+            new() { Id = "first", Mappings = [inherited], ApplicationButtonProfiles = [profile] },
+            new() { Id = "second", Mappings = [inherited.Clone()] }
+        ]);
+
+        var devices = new ConfigService(path).Current.Devices;
+        var first = devices.Single(device => device.Id == "first");
+        var second = devices.Single(device => device.Id == "second");
+        Assert.Null(Assert.Single(Assert.Single(first.ApplicationButtonProfiles).Overrides).SingleClick);
+        var mapped = first.ResolveButtonMapping(RemoteButton.Home, executable.ToUpperInvariant())!;
+        Assert.Equal(ButtonAction.Refresh, mapped.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        Assert.Equal(ButtonAction.Disabled, mapped.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Copy, first.ResolveButtonMapping(RemoteButton.Home, @"C:\Other\browser.exe")!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+        Assert.Equal(ButtonAction.Copy, second.ResolveButtonMapping(RemoteButton.Home, executable)!.GetConfiguredAction(ButtonTrigger.DoubleClick).Action);
+    }
+
+    [Fact]
     public void SaveAndLoad_PersistsAllProperties()
     {
         string path = Path.Combine(_tempDir, "config.json");

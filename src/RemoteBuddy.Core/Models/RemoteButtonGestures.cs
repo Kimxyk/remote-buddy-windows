@@ -24,7 +24,7 @@ public sealed class RemoteButtonGestures
         _execute = execute;
     }
 
-    private sealed class Press(ButtonMapping mapping)
+    private sealed class Press(ButtonMapping mapping, Func<bool>? stillForeground)
     {
         public RemoteButton Button => mapping.Button;
         public ConfiguredButtonAction SingleClick { get; } = mapping.GetEffectiveAction(ButtonTrigger.SingleClick);
@@ -34,6 +34,7 @@ public sealed class RemoteButtonGestures
         public bool IsSecondPress { get; set; }
         public bool FiredOnPress { get; set; }
         public Action? CancelTimer { get; set; }
+        public bool CanDispatch => stillForeground?.Invoke() != false;
         public bool Repeats =>
             LongPress.Action == ButtonAction.RepeatSingleClick &&
             SingleClick.Action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough);
@@ -49,7 +50,7 @@ public sealed class RemoteButtonGestures
 
     private readonly Dictionary<RemoteButton, Press> _presses = new();
 
-    public void HandleDown(ButtonMapping mapping)
+    public void HandleDown(ButtonMapping mapping, Func<bool>? stillForeground = null)
     {
         var single = mapping.GetEffectiveAction(ButtonTrigger.SingleClick);
         if (single.Action == ButtonAction.DirectPassthrough)
@@ -58,6 +59,9 @@ public sealed class RemoteButtonGestures
         }
 
         var button = mapping.Button;
+        if (_presses.TryGetValue(button, out var pending) && !pending.IsDown && !pending.CanDispatch)
+            CancelButton(button);
+
         if (_presses.TryGetValue(button, out var press))
         {
             if (press.IsDown) return;
@@ -67,12 +71,12 @@ public sealed class RemoteButtonGestures
         }
         else
         {
-            press = new Press(mapping);
+            press = new Press(mapping, stillForeground);
             _presses.Add(button, press);
             if (!press.HasDoubleClick && !press.HasLongPress)
             {
                 press.FiredOnPress = true;
-                Fire(button, press.SingleClick);
+                Fire(press, press.SingleClick);
             }
         }
 
@@ -85,7 +89,7 @@ public sealed class RemoteButtonGestures
             Schedule(press, LongPressMilliseconds, () =>
             {
                 press.FiredOnPress = true;
-                Fire(button, press.LongPress);
+                Fire(press, press.LongPress);
             });
         }
     }
@@ -101,7 +105,7 @@ public sealed class RemoteButtonGestures
             Schedule(press, DoubleClickMilliseconds, () =>
             {
                 _presses.Remove(button);
-                Fire(button, press.SingleClick);
+                Fire(press, press.SingleClick);
             });
             return;
         }
@@ -109,8 +113,13 @@ public sealed class RemoteButtonGestures
         _presses.Remove(button);
         if (!press.FiredOnPress)
         {
-            Fire(button, press.IsSecondPress ? press.DoubleClick : press.SingleClick);
+            Fire(press, press.IsSecondPress ? press.DoubleClick : press.SingleClick);
         }
+    }
+
+    public void CancelButton(RemoteButton button)
+    {
+        if (_presses.Remove(button, out var press)) press.StopTimer();
     }
 
     public void Reset()
@@ -121,11 +130,11 @@ public sealed class RemoteButtonGestures
 
     private void Repeat(Press press, int elapsed)
     {
-        if (!press.IsDown || !_presses.TryGetValue(press.Button, out var current) || !ReferenceEquals(current, press))
+        if (!press.IsDown || !press.CanDispatch || !_presses.TryGetValue(press.Button, out var current) || !ReferenceEquals(current, press))
             return;
 
         press.FiredOnPress = true;
-        Fire(press.Button, press.SingleClick);
+        Fire(press, press.SingleClick);
         int next = elapsed + RepeatIntervalMilliseconds;
         if (next <= MaximumRepeatMilliseconds &&
             press.IsDown &&
@@ -153,8 +162,8 @@ public sealed class RemoteButtonGestures
         };
     }
 
-    private void Fire(RemoteButton button, ConfiguredButtonAction assignment)
+    private void Fire(Press press, ConfiguredButtonAction assignment)
     {
-        if (assignment.Action != ButtonAction.Disabled) _execute(button, assignment);
+        if (assignment.Action != ButtonAction.Disabled && press.CanDispatch) _execute(press.Button, assignment);
     }
 }

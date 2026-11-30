@@ -335,6 +335,9 @@ public class AppConfig
     public bool ReceiveUpdateNotifications { get; set; } = true;
     public bool DiagnosticLoggingEnabled { get; set; } = true;
     public bool HasCompletedOnboarding { get; set; } = false;
+    public bool HasSkippedOnboarding { get; set; }
+    [JsonIgnore]
+    public bool NeedsInitialOnboarding => !HasCompletedOnboarding && !HasSkippedOnboarding;
     public bool CustomMappingEnabled { get; set; } = true;
 
     public InputToolConfig InputTool { get; set; } = new();

@@ -402,6 +402,7 @@ public class ConfigService
             ReceiveUpdateNotifications = source.ReceiveUpdateNotifications,
             DiagnosticLoggingEnabled = source.DiagnosticLoggingEnabled,
             HasCompletedOnboarding = source.HasCompletedOnboarding,
+            HasSkippedOnboarding = source.HasSkippedOnboarding,
             CustomMappingEnabled = source.CustomMappingEnabled,
             SelectedDeviceId = source.SelectedDeviceId,
             InputTool = new InputToolConfig

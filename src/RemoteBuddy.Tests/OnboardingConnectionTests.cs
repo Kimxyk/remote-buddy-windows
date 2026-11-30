@@ -11,6 +11,33 @@ namespace RemoteBuddy.Tests;
 
 public class OnboardingConnectionTests
 {
+    [Fact]
+    public void SkipSetupPersistsWithoutMarkingWizardVerified()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"vib-skip-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var manager = new WinRtBluetoothManager();
+            using var vm = new OnboardingViewModel(config, manager);
+            bool closed = false;
+            vm.RequestClose += () => closed = true;
+
+            vm.SkipSetup();
+
+            var saved = new ConfigService(path).Current;
+            Assert.True(closed);
+            Assert.True(saved.HasSkippedOnboarding);
+            Assert.False(saved.NeedsInitialOnboarding);
+            Assert.False(saved.HasCompletedOnboarding);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

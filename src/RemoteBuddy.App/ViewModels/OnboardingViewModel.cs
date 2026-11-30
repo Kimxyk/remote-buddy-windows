@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Diagnostics;
@@ -250,6 +251,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(InputToolSetupInstructions))]
     [NotifyPropertyChangedFor(nameof(ShowShortcutEditor))]
     [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
+    [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
     private TargetInputTool _selectedTool;
 
     public string InputToolSetupInstructions => SelectedTool switch
@@ -289,8 +291,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             {
                 string shortcut = string.IsNullOrWhiteSpace(ShortcutText) ? "已配置的快捷键" : ShortcutText;
                 return IsHoldToTalk
-                    ? $"请先确认第三方语音工具已在后台就绪并监听快捷键（{shortcut}）。点击下方检测输入框，按住遥控器语音键说话，松开后确认识别文本已写入输入框。"
-                    : $"请先确认第三方语音工具已在后台就绪并监听快捷键（{shortcut}）。点击下方检测输入框，按一下遥控器语音键开始说话、再按一下结束，确认识别文本已写入输入框。";
+                    ? $"请先确认第三方语音工具已在监听快捷键（{shortcut}）。按住遥控器语音键说话，松开后核对转写。工具只在自己的窗口显示结果时，可在该工具内核对。"
+                    : $"请先确认第三方语音工具已在监听快捷键（{shortcut}）。按一下遥控器语音键开始说话、再按一下结束。工具只在自己的窗口显示结果时，可在该工具内核对。";
             }
 
             return IsHoldToTalk
@@ -360,12 +362,29 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isTranscriptionVerified = false;
 
+    public bool CanConfirmExternalTranscription => SelectedTool == TargetInputTool.Custom;
+    public bool CanSkipSetup => Mode == WizardMode.Full && !_config.Current.HasCompletedOnboarding;
+    public string VoiceVerificationReadiness => !BluetoothAdapterHelper.IsAdministrator()
+        ? "USB/IP 语音快捷键需要管理员权限。请从「权限与驱动」以管理员身份重启。"
+        : CableOutputStatus != CableOutputReadiness.Active || DriverStatus != DriverReadinessStatus.Ready
+            ? DriverStatusMessage
+            : string.Empty;
+
+    [ObservableProperty]
+    private bool _confirmExternalTranscription;
+
+    partial void OnConfirmExternalTranscriptionChanged(bool value) => IsTranscriptionVerified = false;
+
     [ObservableProperty]
     private string _validationError = string.Empty;
 
     private bool _hasVoiceTranscriptionSessionOccurred = false;
     private bool _hasTranscriptionTextChangedThisRound = false;
     private bool _loggedVerificationAudio;
+    private bool _verificationAudioReceived;
+    private bool _verificationSessionHadAudio;
+    private bool _verificationShortcutSent;
+    private bool _verificationSessionHadShortcut;
     private string? _lastShortcutDispatchError;
 
     internal void RecordVoiceShortcutDispatch(bool succeeded, string? failureReason = null)
@@ -373,6 +392,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (CurrentWizardStep != WizardStep.TranscriptionVerify) return;
 
         AppLogger.Info($"Transcription verification shortcut: addr=0x{SelectedDevice?.BluetoothAddress ?? 0:X12}, dispatched={succeeded}", "OnboardingViewModel");
+        _verificationShortcutSent = succeeded;
+        _hasVoiceTranscriptionSessionOccurred = false;
         if (succeeded)
         {
             _lastShortcutDispatchError = null;
@@ -380,7 +401,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         }
         else
         {
-            _hasVoiceTranscriptionSessionOccurred = false;
             _lastShortcutDispatchError = string.IsNullOrWhiteSpace(failureReason)
                 ? "语音快捷键发送失败，请检查管理员权限与 USB/IP 虚拟键盘驱动状态后重试。"
                 : failureReason;
@@ -518,6 +538,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 if (CurrentWizardStep == WizardStep.TranscriptionVerify && level > 0.05f && !_loggedVerificationAudio)
                 {
                     _loggedVerificationAudio = true;
+                    _verificationAudioReceived = true;
                     AppLogger.Info($"Transcription verification received audio signal: addr=0x{addr:X12}", "OnboardingViewModel");
                 }
             }
@@ -543,8 +564,12 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     string.IsNullOrEmpty(_lastShortcutDispatchError))
                 {
                     _hasVoiceTranscriptionSessionOccurred = true;
+                    _verificationSessionHadAudio = _verificationAudioReceived;
+                    _verificationSessionHadShortcut = _verificationShortcutSent;
                     AppLogger.Info($"Transcription verification voice session ended: addr=0x{addr:X12}", "OnboardingViewModel");
                 }
+                _verificationAudioReceived = false;
+                _verificationShortcutSent = false;
             }
 
             if (App.Current?.Dispatcher != null && !App.Current.Dispatcher.CheckAccess())
@@ -590,6 +615,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     private bool _isDisposed = false;
     private int _connectAttemptId;
+    private readonly HashSet<ulong> _attemptedDeviceAddresses = [];
 
     public void Dispose()
     {
@@ -608,15 +634,14 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         _bt.VoiceSessionEnded -= _onVoiceSessionEnded;
         _bt.VoiceSessionStarted -= _onVoiceSessionStarted;
 
-        if (!IsCompleted && Mode == WizardMode.DeviceOnly)
+        if (!IsCompleted && Mode is WizardMode.Full or WizardMode.DeviceOnly)
         {
-            AppLogger.Info("AddDevice wizard closed without completion: discarding unverified device connection", "OnboardingViewModel");
-            if (SelectedDevice is { BluetoothAddress: not 0 } target &&
-                _config.Current.Devices.All(d => d.BluetoothAddress != target.BluetoothAddress))
+            foreach (ulong address in _attemptedDeviceAddresses)
             {
-                _bt.RemoveDevice(target.BluetoothAddress);
+                if (_config.Current.Devices.All(d => d.BluetoothAddress != address))
+                    _bt.RemoveDevice(address);
             }
-            if (!string.IsNullOrEmpty(_config.Current.SelectedDeviceId))
+            if (Mode == WizardMode.DeviceOnly && !string.IsNullOrEmpty(_config.Current.SelectedDeviceId))
             {
                 var prevDev = _config.Current.Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
                 if (prevDev != null && prevDev.BluetoothAddress != 0)
@@ -635,6 +660,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         DriverStatus = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
         CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
         OnPropertyChanged(nameof(DriverStatusMessage));
+        OnPropertyChanged(nameof(VoiceVerificationReadiness));
     }
 
     private bool CanTestCableLoopback() =>
@@ -692,6 +718,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         DeviceConnectionStatus = $"正在连接 {device.Name} 并协商语音服务，请稍候……";
         AppLogger.Info($"Wizard connect requested: '{device.Name}' (0x{device.BluetoothAddress:X12})", "OnboardingViewModel");
         SelectedDevice = device;
+        if (device.BluetoothAddress != 0) _attemptedDeviceAddresses.Add(device.BluetoothAddress);
         try
         {
             _bt.SetDeviceVoiceSettings(device);
@@ -792,7 +819,12 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             _hasVoiceTranscriptionSessionOccurred = false;
             _hasTranscriptionTextChangedThisRound = false;
             _loggedVerificationAudio = false;
+            _verificationAudioReceived = false;
+            _verificationSessionHadAudio = false;
+            _verificationShortcutSent = false;
+            _verificationSessionHadShortcut = false;
             _lastShortcutDispatchError = null;
+            ConfirmExternalTranscription = false;
             IsTranscriptionVerified = false;
         }
         UpdateStepMetadata();
@@ -916,9 +948,18 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     ValidationError = "请使用遥控器语音键在下方输入框中完成一次实际语音转写。";
                     return;
                 }
-                if (string.IsNullOrWhiteSpace(TranscriptionTestText) || !_hasTranscriptionTextChangedThisRound)
+                bool external = CanConfirmExternalTranscription && ConfirmExternalTranscription;
+                if (external && (!_verificationSessionHadShortcut || !_verificationSessionHadAudio))
                 {
-                    ValidationError = "转写文本框内容不能为空，请先通过遥控器转写文字。";
+                    ValidationError = "请用遥控器完成一次语音测试，确认快捷键已发送且收到遥控器音频。";
+                    return;
+                }
+                if (!external && (string.IsNullOrWhiteSpace(TranscriptionTestText) || !_hasTranscriptionTextChangedThisRound))
+                {
+                    ValidationError = "转写文本框内容不能为空。请先通过遥控器转写文字。" +
+                        (CableOutputStatus == CableOutputReadiness.Active
+                            ? "若仍无文字，请确认输入工具选用了 CABLE Output，并可测试 VB-CABLE 环回。"
+                            : DriverStatusMessage);
                     return;
                 }
                 if (!IsTranscriptionVerified)
@@ -940,6 +981,20 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             Complete();
         }
     }
+
+    [RelayCommand]
+    public void SkipSetup()
+    {
+        if (!CanSkipSetup) return;
+        if (CurrentWizardStep is WizardStep.AudioTest or WizardStep.TranscriptionVerify)
+            _ = _bt.StopVoiceSessionAsync();
+        _config.Update(cfg => cfg.HasSkippedOnboarding = true);
+        AppLogger.Info($"First-time setup skipped at {CurrentWizardStep}", "OnboardingViewModel");
+        RequestClose?.Invoke();
+    }
+
+    [RelayCommand]
+    public void OpenVoiceVerificationHelp() => AppLinks.OpenExternalUrl(AppLinks.InputMethodsFaqUrl);
 
     [RelayCommand]
     public void PreviousStep()
@@ -972,7 +1027,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 return;
             }
             if (!SaveToolConfig()) return;
-            _config.Update(cfg => cfg.HasCompletedOnboarding = true, save: SelectedDevice == null);
+            _config.Update(cfg =>
+            {
+                cfg.HasCompletedOnboarding = true;
+                cfg.HasSkippedOnboarding = false;
+            }, save: SelectedDevice == null);
         }
         else if (Mode == WizardMode.DeviceOnly)
         {

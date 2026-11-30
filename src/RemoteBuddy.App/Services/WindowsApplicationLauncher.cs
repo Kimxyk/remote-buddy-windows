@@ -216,7 +216,7 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        return StartProcess(launchTarget);
+        return OpenApplicationTarget(launchTarget);
     }
 
     public static bool LaunchOrActivateCustom(CustomApplicationProfile? profile)
@@ -229,7 +229,7 @@ internal static class WindowsApplicationLauncher
         }
 
         string processName = Path.GetFileNameWithoutExtension(profile.ExecutablePath);
-        bool launched = TryActivateRunningProcess([processName]) || StartProcess(profile.ExecutablePath);
+        bool launched = TryActivateRunningProcess([processName]) || OpenApplicationTarget(profile.ExecutablePath);
         if (!launched) return false;
 
         if (profile.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut &&
@@ -253,28 +253,37 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-            return true;
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Warn($"Failed to open URL '{uri.Scheme}': {ex.Message}", "WindowsApplicationLauncher");
-            return false;
-        }
+        return OpenShellTarget(uri.AbsoluteUri, $"open URL '{uri.Scheme}'");
     }
 
-    private static bool StartProcess(string filePath)
+    private static bool OpenApplicationTarget(string filePath) => OpenShellTarget(filePath, $"launch '{filePath}'");
+
+    private static bool OpenShellTarget(string target, string operation) => TryOpenShellTarget(
+        target,
+        operation,
+        ExplorerShellLauncher.IsCurrentProcessElevated,
+        ExplorerShellLauncher.Open,
+        static target => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose());
+
+    internal static bool TryOpenShellTarget(
+        string target,
+        string operation,
+        Func<bool> isElevated,
+        Action<string> openViaExplorer,
+        Action<string> openDirectly)
     {
         try
         {
-            Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
+            if (isElevated())
+                openViaExplorer(target);
+            else
+                openDirectly(target);
+
             return true;
         }
         catch (Exception ex)
         {
-            AppLogger.Warn($"Failed to launch '{filePath}': {ex.Message}", "WindowsApplicationLauncher");
+            AppLogger.Warn($"Failed to {operation}: {ex.Message}", nameof(WindowsApplicationLauncher));
             return false;
         }
     }

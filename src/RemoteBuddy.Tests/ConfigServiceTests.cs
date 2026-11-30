@@ -38,6 +38,22 @@ public class ConfigServiceTests : IDisposable
         Assert.NotNull(service.Current);
         Assert.False(service.Current.HasCompletedOnboarding);
         Assert.Empty(service.Current.Devices);
+        Assert.Equal(5, service.Current.VoiceAutoStopMinutes);
+    }
+
+    [Theory]
+    [InlineData(3, 3)]
+    [InlineData(15, 15)]
+    [InlineData(30, 30)]
+    [InlineData(0, 5)]
+    [InlineData(7, 5)]
+    public void VoiceAutoStopMinutesPersistsSupportedValues(int configured, int expected)
+    {
+        string path = Path.Combine(_tempDir, "voice-limit.json");
+        var config = new ConfigService(path);
+        config.Update(settings => settings.VoiceAutoStopMinutes = configured);
+
+        Assert.Equal(expected, new ConfigService(path).Current.VoiceAutoStopMinutes);
     }
 
     [Fact]

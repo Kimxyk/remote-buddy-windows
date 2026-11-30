@@ -328,6 +328,17 @@ public class InputToolConfig
 
 public class AppConfig
 {
+    public const int DefaultVoiceAutoStopMinutes = 5;
+    public static IReadOnlyList<int> VoiceAutoStopOptions { get; } = Array.AsReadOnly(new[] { 3, 5, 10, 15, 30 });
+
+    private int _voiceAutoStopMinutes = DefaultVoiceAutoStopMinutes;
+    public int VoiceAutoStopMinutes
+    {
+        get => Volatile.Read(ref _voiceAutoStopMinutes);
+        set => Volatile.Write(ref _voiceAutoStopMinutes,
+            VoiceAutoStopOptions.Contains(value) ? value : DefaultVoiceAutoStopMinutes);
+    }
+
     public int Version { get; set; } = 1;
     public string Language { get; set; } = "system"; // "system", "zh-CN", "en-US"
     public bool LaunchAtStartup { get; set; } = false;

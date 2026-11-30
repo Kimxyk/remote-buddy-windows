@@ -95,7 +95,7 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         _configService = new ConfigService();
-        _bluetoothManager = new MultiRemoteBluetoothManager();
+        _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Current.VoiceAutoStopMinutes);
         _mainViewModel = new MainViewModel(_configService, _bluetoothManager);
 
         var mainWindow = new MainWindow { DataContext = _mainViewModel };

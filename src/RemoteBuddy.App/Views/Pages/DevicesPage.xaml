@@ -171,7 +171,7 @@
                                         <StackPanel>
                                             <TextBlock Text="💡 硬件使用提示 (G9N9N)" FontSize="12" FontWeight="SemiBold" Foreground="#88CCFF" Margin="0,0,0,6"/>
                                             <TextBlock Text="• 底部白色指示灯常亮表示正在传输语音，停止后自动熄灭。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                            <TextBlock Text="• 智能切换与按住说话均支持连续保活，最长 5 分钟安全停麦以防耗电。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                            <TextBlock Text="• 智能切换与按住说话均支持连续保活。自动停止时长可在「通用」设置，实际时长取决于设备。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                             <TextBlock Text="• 智能切换免提收音期间，若按其他实体键会结束收音。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
@@ -182,7 +182,7 @@
                                         <StackPanel>
                                             <TextBlock Text="💡 硬件使用提示 (Google TV Streamer · GY3LE)" FontSize="12" FontWeight="SemiBold" Foreground="#88CCFF" Margin="0,0,0,6"/>
                                             <TextBlock Text="• 配有独立的自定义星标键 (★)，可在【按键映射】中自由配置快捷操作。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                            <TextBlock Text="• 智能切换与按住说话均支持连续保活，最长 5 分钟安全停麦以防耗电。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                            <TextBlock Text="• 智能切换与按住说话均支持连续保活。自动停止时长可在「通用」设置，实际时长取决于设备。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                             <TextBlock Text="• 智能切换免提收音期间，若按其他实体键会结束收音。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Border>
@@ -192,7 +192,7 @@
                                             Visibility="{Binding IsT1, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <StackPanel>
                                             <TextBlock Text="💡 硬件使用提示 (T1 Remote)" FontSize="12" FontWeight="SemiBold" Foreground="#88CCFF" Margin="0,0,0,6"/>
-                                            <TextBlock Text="• 点按免提收音：按一下语音键开始说话、再按一次停止（约 5 分钟安全上限）。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                            <TextBlock Text="• 点按免提收音：按一下语音键开始说话、再按一次停止。自动停止时长可在「通用」设置。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                             <TextBlock Text="• 自动兼容按住说话输入法：收音期间系统自动维持按住状态，无需持续按住遥控器。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                             <TextBlock Text="• 原生直通：确认、方向键、飞鼠与背面 QWERTY 全键盘无需映射即可直接输入打字。" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                                         </StackPanel>

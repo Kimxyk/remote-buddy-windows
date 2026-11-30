@@ -403,6 +403,7 @@ public class ConfigService
             DiagnosticLoggingEnabled = source.DiagnosticLoggingEnabled,
             HasCompletedOnboarding = source.HasCompletedOnboarding,
             HasSkippedOnboarding = source.HasSkippedOnboarding,
+            VoiceAutoStopMinutes = source.VoiceAutoStopMinutes,
             CustomMappingEnabled = source.CustomMappingEnabled,
             SelectedDeviceId = source.SelectedDeviceId,
             InputTool = new InputToolConfig

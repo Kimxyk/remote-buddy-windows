@@ -120,10 +120,6 @@ public sealed class ChromecastWorkerClient : IDisposable
             }
 
             string workerArgs = $"--chromecast-worker {pipeName} {Environment.ProcessId} {Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(sources))}";
-            if (!AppLogger.IsEnabled)
-            {
-                workerArgs += " --no-log";
-            }
 
             var psi = new ProcessStartInfo
             {

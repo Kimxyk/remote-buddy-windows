@@ -96,7 +96,7 @@ Windows 11 已实机验证一只 RC003 与一只 G9N9N 同时连接共存：两�
 | **微信输入法（WeType）** | 按住说话 · 默认 `Ctrl + F5` | 在微信输入法「语音输入」设置中开启「快捷键全局生效」和「按住说话」 |
 | **豆包输入法 / 客户端** | 按住说话 · 默认右 Alt (`RAlt`) | 在豆包中将「全局唤起语音」设为「持续模式」并保持左右修饰键完全一致（原理与细节见 [豆包配置指南](docs/doubao-voice-hotkeys.md)） |
 | **腾讯 Chatterfly** | 按住说话 · 默认 `Ctrl + Shift + V` | 在 Chatterfly「设置 → 语音设置」中保持快捷键一致并开启「快捷键全局可用」 |
-| **Typeless 智能转写** | 按住说话 · 默认 `Ctrl + Alt + V` | 支持全局听写快捷键唤醒 |
+| **Typeless 智能转写** | 单击切换 · Remote Buddy 预设 `Ctrl + Alt + V` | 在 Typeless 的快捷键设置中，让听写快捷键与 Remote Buddy 一致 |
 | **Wispr Flow** | 按住说话 · 默认 `Ctrl + Win` | 在 Flow「设置 → General → Microphone」选择麦克风，再通过向导验证转写 |
 | **Windows 语音听写** | 单击切换 · `Win + H` | Windows 10/11 原生内置免安装，将系统默认输入设备设为 `CABLE Output` |
 | **其他语音工具** | 自定义快捷键 | 不限定具体工具；设定触发方式与快捷键后，通过向导检测框实测语音识别文本即可适配 |

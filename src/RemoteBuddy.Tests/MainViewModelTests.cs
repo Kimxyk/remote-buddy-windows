@@ -1868,6 +1868,7 @@ public class MainViewModelTests
     [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.HoldToTalk, "RAlt")]
     [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.HoldToTalk, "Ctrl+Shift+V")]
     [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+V")]
+    [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.ClickToToggle, "Ctrl+Alt+V")]
     [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "Ctrl+Win")]
     [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "Win+H")]
     [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+F9")]

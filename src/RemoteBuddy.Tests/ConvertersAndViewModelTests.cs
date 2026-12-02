@@ -840,10 +840,13 @@ public class ConvertersAndViewModelTests
         Assert.Equal("Wispr Flow", converter.Convert(TargetInputTool.WisprFlow, typeof(string), null, CultureInfo.InvariantCulture));
     }
 
-    [Fact]
-    public void WisprFlowPreset_StagesHoldShortcutAndSavesAfterTranscriptionVerification()
+    [Theory]
+    [InlineData(TargetInputTool.WisprFlow, "Ctrl+Win", VoiceTriggerMode.HoldToTalk, "Wispr Flow")]
+    [InlineData(TargetInputTool.Typeless, "Ctrl+Alt+V", VoiceTriggerMode.ClickToToggle, "Typeless 智能转写")]
+    public void VoiceToolPreset_StagesShortcutAndTriggerModeUntilTranscriptionVerification(
+        TargetInputTool tool, string shortcut, VoiceTriggerMode triggerMode, string displayName)
     {
-        string directory = Directory.CreateTempSubdirectory("rb-wispr-flow-").FullName;
+        string directory = Directory.CreateTempSubdirectory("rb-voice-tool-preset-").FullName;
         try
         {
             string path = Path.Combine(directory, "config.json");
@@ -851,14 +854,14 @@ public class ConvertersAndViewModelTests
             var bluetooth = new DummyBluetoothManager();
             using var wizard = new OnboardingViewModel(config, bluetooth, WizardMode.Integration);
 
-            wizard.ApplyPreset("WisprFlow");
-            Assert.Equal("Ctrl+Win", wizard.ShortcutText);
-            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            wizard.ApplyPreset(tool.ToString());
+            Assert.Equal(shortcut, wizard.ShortcutText);
+            Assert.Equal(triggerMode, wizard.TriggerMode);
             Assert.Contains("CABLE Output", wizard.InputToolSetupInstructions);
             wizard.NextStep();
 
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
-            Assert.Equal(TargetInputTool.WisprFlow, wizard.ActiveVerificationInputTool?.Tool);
+            Assert.Equal(tool, wizard.ActiveVerificationInputTool?.Tool);
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
             bluetooth.RaiseVoiceSessionEnded();
             wizard.TranscriptionTestText = "测试转写";
@@ -867,10 +870,10 @@ public class ConvertersAndViewModelTests
             wizard.Complete();
 
             var saved = new ConfigService(path).Current.InputTool;
-            Assert.Equal(TargetInputTool.WisprFlow, saved.Tool);
-            Assert.Equal("Ctrl+Win", saved.Shortcut);
-            Assert.Equal(VoiceTriggerMode.HoldToTalk, saved.TriggerMode);
-            Assert.Equal("Wispr Flow", new IntegrationsViewModel(config).CurrentToolDisplayName);
+            Assert.Equal(tool, saved.Tool);
+            Assert.Equal(shortcut, saved.Shortcut);
+            Assert.Equal(triggerMode, saved.TriggerMode);
+            Assert.Equal(displayName, new IntegrationsViewModel(config).CurrentToolDisplayName);
         }
         finally
         {

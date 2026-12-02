@@ -50,6 +50,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」，并使用与 Remote Buddy 一致的快捷键。麦克风可在「音频设置 → 麦克风」中调整。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会通过已签名的 USB/IP 虚拟键盘发送快捷键。";
 
+    public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「单击切换」。";
+
     public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win）。以管理员身份运行 Remote Buddy，并选择「按住说话」。";
 
     public const string CustomVoiceSetup = "在上方选择触发方式，并填写与目标工具一致的全局快捷键。以管理员身份运行 Remote Buddy，下一步用遥控器实测转写。";
@@ -59,7 +61,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         new("右 Alt (RAlt) — 豆包输入法默认", "RAlt"),
         new("Ctrl+F5 — 微信输入法默认", "Ctrl+F5"),
         new("Win+H — Windows 语音听写", "Win+H"),
-        new("Ctrl+Alt+V — Typeless 默认", "Ctrl+Alt+V"),
+        new("Ctrl+Alt+V — Typeless 预设", "Ctrl+Alt+V"),
         new("Ctrl+Win — Wispr Flow 默认", "Ctrl+Win"),
         new("右 Ctrl (RCtrl)", "RCtrl"),
         new("右 Shift (RShift)", "RShift"),
@@ -273,7 +275,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 TargetInputTool.WeChatInput => WeChatVoiceSetup,
                 TargetInputTool.DoubaoInput => DoubaoVoiceSetup,
                 TargetInputTool.Chatterfly => ChatterflyVoiceSetup,
-                TargetInputTool.Typeless => "在 Typeless 中启用全局听写快捷键，并在 Remote Buddy 中使用相同的快捷键。默认是 Ctrl+Alt+V。",
+                TargetInputTool.Typeless => TypelessVoiceSetup,
                 TargetInputTool.WisprFlow => WisprFlowVoiceSetup,
                 _ => CustomVoiceSetup
             };
@@ -864,7 +866,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 _ => "Ctrl+Shift+V"
             };
             SyncShortcutOptionFromText(ShortcutText);
-            TriggerMode = (tool == TargetInputTool.WindowsDictation)
+            TriggerMode = tool is TargetInputTool.WindowsDictation or TargetInputTool.Typeless
                 ? VoiceTriggerMode.ClickToToggle
                 : VoiceTriggerMode.HoldToTalk;
             ValidationError = string.Empty;

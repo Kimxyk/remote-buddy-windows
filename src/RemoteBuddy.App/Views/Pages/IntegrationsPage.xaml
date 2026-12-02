@@ -201,7 +201,7 @@
                             <TextBlock Text="✓ 正在生效" Foreground="#00CC66" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0"
                                        Visibility="{Binding SelectedTool, Converter={StaticResource EqualValueToVisibilityConverter}, ConverterParameter=Typeless}"/>
                         </StackPanel>
-                        <TextBlock Text="支持 Typeless 全局听写客户端，长按语音键录音，松开即刻转写为精准文字。（默认快捷键 Ctrl+Alt+V）"
+                        <TextBlock Text="{x:Static vm:OnboardingViewModel.TypelessVoiceSetup}"
                                    FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
                     </DockPanel>
                 </Border>

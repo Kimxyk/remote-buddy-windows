@@ -504,6 +504,28 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 }
             }
 
+            if (isChromecast)
+            {
+                // Read the protocol-critical version before accepting voice events. Other
+                // device details remain asynchronous so they don't delay connection readiness.
+                using var versionDeadline = CancellationTokenSource.CreateLinkedTokenSource(connToken);
+                versionDeadline.CancelAfter(TimeSpan.FromMilliseconds(750));
+                information = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: false,
+                    pnpOnly: true, cancellationToken: versionDeadline.Token).ConfigureAwait(false);
+                if (information.ProductVersion == null &&
+                    Input.HidDeviceReader.FindBestDevice(bluetoothAddress) is
+                        { VendorId: G9N9NProtocol.VendorId, ProductId: G9N9NProtocol.ProductId, VersionNumber: > 0 } hid)
+                {
+                    information = information with { ProductVersion = hid.VersionNumber };
+                }
+
+                lock (_stateLock)
+                {
+                    if (targetConnGen != _connectionGeneration) return false;
+                    ConnectedDeviceInformation = information;
+                }
+            }
+
             // Listen before CCCD activation so the initial capabilities notification is captured.
             audio.ValueChanged += OnAudioValueChanged;
             control.ValueChanged += OnControlValueChanged;
@@ -873,17 +895,28 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     }
 
     private static async Task<RemoteDeviceInformation> ReadDeviceInformationAsync(
-        BluetoothLEDevice device, RemoteDeviceInformation information, bool includeHardwareDetails)
+        BluetoothLEDevice device, RemoteDeviceInformation information, bool includeHardwareDetails,
+        bool pnpOnly = false, CancellationToken cancellationToken = default)
     {
         try
         {
-            var result = await device.GetGattServicesForUuidAsync(DeviceInformationServiceUuid).AsTask().ConfigureAwait(false);
+            var result = await device.GetGattServicesForUuidAsync(DeviceInformationServiceUuid).AsTask(cancellationToken).ConfigureAwait(false);
             if (result.Services.Count == 0) return information;
 
             try
             {
                 if (result.Status != GattCommunicationStatus.Success) return information;
                 var service = result.Services[0];
+                if (pnpOnly)
+                {
+                    var pnp = await ReadDeviceInformationValueAsync(service, PnpIdUuid, cancellationToken).ConfigureAwait(false);
+                    return information with
+                    {
+                        PnpId = RemoteDeviceInformation.DecodePnpId(pnp),
+                        ProductVersion = RemoteDeviceInformation.DecodePnpProductVersion(pnp)
+                    };
+                }
+
                 var model = await ReadDeviceInformationValueAsync(service, ModelNumberUuid).ConfigureAwait(false);
                 information = information with { ModelNumber = RemoteDeviceInformation.DecodeDeviceString(model) ?? information.ModelNumber };
                 if (!includeHardwareDetails) return information;
@@ -899,8 +932,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     HardwareRevision = RemoteDeviceInformation.DecodeDeviceString(hardware),
                     SoftwareRevision = RemoteDeviceInformation.DecodeDeviceString(software),
                     ManufacturerName = RemoteDeviceInformation.DecodeDeviceString(manufacturer),
-                    PnpId = RemoteDeviceInformation.DecodePnpId(pnpId),
-                    ProductVersion = RemoteDeviceInformation.DecodePnpProductVersion(pnpId),
+                    PnpId = RemoteDeviceInformation.DecodePnpId(pnpId) ?? information.PnpId,
+                    ProductVersion = RemoteDeviceInformation.DecodePnpProductVersion(pnpId) ?? information.ProductVersion,
                 };
             }
             finally
@@ -915,15 +948,16 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    private static async Task<byte[]?> ReadDeviceInformationValueAsync(GattDeviceService service, Guid uuid)
+    private static async Task<byte[]?> ReadDeviceInformationValueAsync(
+        GattDeviceService service, Guid uuid, CancellationToken cancellationToken = default)
     {
         try
         {
-            var characteristics = await service.GetCharacteristicsForUuidAsync(uuid).AsTask().ConfigureAwait(false);
+            var characteristics = await service.GetCharacteristicsForUuidAsync(uuid).AsTask(cancellationToken).ConfigureAwait(false);
             if (characteristics.Status != GattCommunicationStatus.Success || characteristics.Characteristics.Count == 0)
                 return null;
 
-            var value = await characteristics.Characteristics[0].ReadValueAsync().AsTask().ConfigureAwait(false);
+            var value = await characteristics.Characteristics[0].ReadValueAsync().AsTask(cancellationToken).ConfigureAwait(false);
             if (value.Status != GattCommunicationStatus.Success || value.Value == null) return null;
             CryptographicBuffer.CopyToByteArray(value.Value, out var bytes);
             return bytes;

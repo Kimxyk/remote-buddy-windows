@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -33,7 +32,7 @@ public partial class CommonPhrasesPage : UserControl
         }
     }
 
-    private void OnImportClick(object sender, RoutedEventArgs e)
+    private async void OnImportClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not CommonPhrasesViewModel vm) return;
         var dialog = new OpenFileDialog
@@ -47,18 +46,18 @@ public partial class CommonPhrasesPage : UserControl
         bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
         if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
 
+        ((Button)sender).IsEnabled = false;
         try
         {
-            string json = File.ReadAllText(dialog.FileName);
-            vm.TryImportJson(json);
+            await vm.ImportFileAsync(dialog.FileName);
         }
-        catch
+        finally
         {
-            vm.TryImportJson(string.Empty);
+            ((Button)sender).IsEnabled = true;
         }
     }
 
-    private void OnExportClick(object sender, RoutedEventArgs e)
+    private async void OnExportClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not CommonPhrasesViewModel vm) return;
         var dialog = new SaveFileDialog
@@ -71,11 +70,14 @@ public partial class CommonPhrasesPage : UserControl
         bool? picked = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
         if (picked != true || string.IsNullOrWhiteSpace(dialog.FileName)) return;
 
+        ((Button)sender).IsEnabled = false;
         try
         {
-            string json = vm.ExportJson();
-            File.WriteAllText(dialog.FileName, json);
+            await vm.ExportFileAsync(dialog.FileName);
         }
-        catch { }
+        finally
+        {
+            ((Button)sender).IsEnabled = true;
+        }
     }
 }

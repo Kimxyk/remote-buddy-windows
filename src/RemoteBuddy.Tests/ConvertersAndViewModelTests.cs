@@ -841,6 +841,33 @@ public class ConvertersAndViewModelTests
     }
 
     [Theory]
+    [InlineData(TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, "快捷键全局生效")]
+    [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.HoldToTalk, "持续模式")]
+    [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.HoldToTalk, "快捷键全局可用")]
+    [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.ClickToToggle, "保持运行")]
+    [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "登录 Flow")]
+    [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "系统热键")]
+    [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "如果工具提供")]
+    public void VoiceToolPreset_ShowsFourToolSpecificStepsAndAppliesTheRecommendedMode(
+        TargetInputTool tool, VoiceTriggerMode triggerMode, string globalHint)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-guide-{Guid.NewGuid():N}.json"));
+        using var wizard = new OnboardingViewModel(config, new DummyBluetoothManager(), WizardMode.Integration);
+        wizard.TriggerMode = triggerMode == VoiceTriggerMode.HoldToTalk
+            ? VoiceTriggerMode.ClickToToggle
+            : VoiceTriggerMode.HoldToTalk;
+
+        wizard.ApplyPreset(tool.ToString());
+
+        Assert.Equal(triggerMode, wizard.TriggerMode);
+        Assert.Collection(wizard.InputToolSetupInstructions.Split('\n'),
+            line => Assert.StartsWith("1. 触发模式", line),
+            line => Assert.StartsWith("2. 热键", line),
+            line => { Assert.StartsWith("3. 全局唤起", line); Assert.Contains(globalHint, line); },
+            line => { Assert.StartsWith("4. 麦克风", line); Assert.Contains("CABLE Output", line); });
+    }
+
+    [Theory]
     [InlineData(TargetInputTool.WisprFlow, "Ctrl+Win", VoiceTriggerMode.HoldToTalk, "Wispr Flow")]
     [InlineData(TargetInputTool.Typeless, "Ctrl+Alt+V", VoiceTriggerMode.ClickToToggle, "Typeless 智能转写")]
     public void VoiceToolPreset_StagesShortcutAndTriggerModeUntilTranscriptionVerification(

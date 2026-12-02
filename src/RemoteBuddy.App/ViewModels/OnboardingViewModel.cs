@@ -54,7 +54,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win）。以管理员身份运行 Remote Buddy，并选择「按住说话」。";
 
-    public const string CustomVoiceSetup = "在上方选择触发方式，并填写与目标工具一致的全局快捷键。以管理员身份运行 Remote Buddy，下一步用遥控器实测转写。";
+    private const string WizardMicrophoneSetup = "如果工具支持「自动检测」，平时可用键盘热键配合电脑或耳机麦克风听写。用遥控器时，确认自动模式能收到遥控器语音。也可手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。";
 
     public static IReadOnlyList<VoiceShortcutOption> VoiceShortcutOptions { get; } =
     [
@@ -267,19 +267,45 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (SelectedTool == TargetInputTool.WindowsDictation)
-                return "选择「单击切换」，用 Win+H 开始或停止听写。\n\n" + WindowsDictationMicrophoneSetup;
-
-            string setup = SelectedTool switch
+            var (mode, shortcut, global, microphone) = SelectedTool switch
             {
-                TargetInputTool.WeChatInput => WeChatVoiceSetup,
-                TargetInputTool.DoubaoInput => DoubaoVoiceSetup,
-                TargetInputTool.Chatterfly => ChatterflyVoiceSetup,
-                TargetInputTool.Typeless => TypelessVoiceSetup,
-                TargetInputTool.WisprFlow => WisprFlowVoiceSetup,
-                _ => CustomVoiceSetup
+                TargetInputTool.WeChatInput => (
+                    "在微信输入法的「语音输入」设置中选择「按住说话」。",
+                    "将语音输入快捷键改为上方设置的热键。",
+                    "开启「快捷键全局生效」，使用其他输入法时也能唤起微信语音。",
+                    WizardMicrophoneSetup),
+                TargetInputTool.DoubaoInput => (
+                    "在豆包的「语音输入」设置中使用「长按模式」。",
+                    "将「长按模式」的快捷键改为上方设置的热键，左、右修饰键也要一致。",
+                    "将「全局唤起语音」设为「持续模式」，在其他应用或输入法中也能唤起豆包语音。",
+                    WizardMicrophoneSetup),
+                TargetInputTool.Chatterfly => (
+                    "在腾讯 Chatterfly 的「设置 → 语音设置」中使用按住说话。",
+                    "将语音输入快捷键改为上方设置的热键。",
+                    "开启「快捷键全局可用」，在其他应用中也能唤起 Chatterfly。",
+                    "打开「音频设置 → 麦克风」。" + WizardMicrophoneSetup),
+                TargetInputTool.Typeless => (
+                    "Typeless 听写按一次开始、再按一次结束，预设会选中「单击切换」。",
+                    "在 Typeless 的「快捷键」设置中，将听写快捷键改为上方设置的热键。",
+                    "启动 Typeless 并保持运行，听写快捷键可以从当前输入框唤起听写。",
+                    "打开 Typeless 的「音频 → 麦克风」。「自动检测」跟随 Windows 默认输入。" + WizardMicrophoneSetup),
+                TargetInputTool.WisprFlow => (
+                    "推荐使用 Flow 的按住说话。若选择「单击切换」，请使用 Flow 的免提快捷键。",
+                    "打开 Flow 的「Shortcuts」，把所用模式的快捷键改为上方设置的热键。",
+                    "登录 Flow 并保持它运行，即可在其他应用中用快捷键唤起听写。",
+                    "打开「设置 → General → Microphone」。「自动检测」跟随 Windows 默认输入。" + WizardMicrophoneSetup),
+                TargetInputTool.WindowsDictation => (
+                    "Windows 听写使用单击唤起，预设会选中「单击切换」。",
+                    "使用 Windows 系统热键 Win+H，上方热键也设为 Win+H。",
+                    "将光标放在任意可编辑文本框，系统热键即可唤起听写。",
+                    WindowsDictationMicrophoneSetup + "用键盘听写时，可在同一位置切回电脑或耳机麦克风。"),
+                _ => (
+                    "目标工具支持按住说话时，推荐两边都用按住说话。如果只支持单击切换，上方也请选择「单击切换」。",
+                    "将目标工具的语音热键改为上方设置的热键。",
+                    "如果工具提供全局热键或全局唤起开关，请打开，使它在其他应用前台时也能听写。",
+                    WizardMicrophoneSetup)
             };
-            return setup + "\n\n" + MicrophoneSetup;
+            return $"1. 触发模式　{mode}\n2. 热键　{shortcut}\n3. 全局唤起　{global}\n4. 麦克风　{microphone}";
         }
     }
 

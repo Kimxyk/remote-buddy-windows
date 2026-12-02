@@ -179,6 +179,8 @@ dotnet test RemoteBuddy.sln -c Release
 .\scripts\test.ps1
 ```
 
+更新检查会比较官网清单和 Windows 仓库的公开 Release，以较新的版本为准。发布后，Windows 工作流通过 `windows-release-published` 通知官网仓库刷新镜像。维护者可在 Windows 仓库的 Actions secrets 中设置 `WINDOWS_WEBSITE_DISPATCH_TOKEN`，使用限定到 `zfdang/remote-buddy` 且具有 Contents 写权限的凭据。未配置时，工作流会记录警告，应用仍可通过 GitHub 检查更新。
+
 发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。
 
 ---

@@ -5,15 +5,21 @@ using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
+using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.App.Services;
 
-internal sealed record WindowsRelease(string Tag, long PackageSize, Version Version)
+internal sealed record WindowsRelease(string Tag, long PackageSize, Version Version, bool FromGitHub = false)
 {
     internal const string DownloadsUrl = "https://remote.zfdang.com/downloads/#platform-windows";
     private const string ManifestUrl = "https://remote.zfdang.com/downloads/windows-latest.json";
+    private const string GitHubReleaseUrl = "https://api.github.com/repos/zfdang/remote-buddy-windows/releases/latest";
     private const int MaxManifestBytes = 64 * 1024;
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(8) };
+
+    public string DownloadPage => FromGitHub
+        ? $"https://github.com/zfdang/remote-buddy-windows/releases/tag/{Tag}"
+        : DownloadsUrl;
 
     public string PackageDescription => $"Windows x64 · {PackageSize / 1048576.0:0.0} MB";
 
@@ -22,27 +28,63 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
 
     internal static async Task<WindowsRelease> FetchAsync(CancellationToken cancellationToken)
     {
-        using var response = await Client.GetAsync(ManifestUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        await response.Content.LoadIntoBufferAsync(MaxManifestBytes, cancellationToken).ConfigureAwait(false);
-        using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return Parse(json.RootElement);
+        var siteTask = FetchSourceAsync(ManifestUrl, Parse, cancellationToken);
+        var githubTask = FetchSourceAsync(GitHubReleaseUrl, ParseGitHubRelease, cancellationToken);
+        await Task.WhenAll(siteTask, githubTask).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return NewestAvailable(await siteTask.ConfigureAwait(false), await githubTask.ConfigureAwait(false))
+            ?? throw new HttpRequestException("Neither the Windows download manifest nor the official GitHub release was available.");
+    }
+
+    internal static WindowsRelease? NewestAvailable(WindowsRelease? site, WindowsRelease? github) =>
+        github != null && (site == null || github.Version > site.Version) ? github : site;
+
+    private static async Task<WindowsRelease?> FetchSourceAsync(
+        string url, Func<JsonElement, WindowsRelease> parse, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.UserAgent.ParseAdd("RemoteBuddy-Windows/1.0");
+            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await response.Content.LoadIntoBufferAsync(MaxManifestBytes, deadline.Token).ConfigureAwait(false);
+            using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token).ConfigureAwait(false);
+            return parse(json.RootElement);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or JsonException or
+            OperationCanceledException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            AppLogger.Debug($"Windows update source unavailable: {url} ({ex.GetType().Name})", "WindowsRelease");
+            return null;
+        }
+    }
+
+    internal static WindowsRelease ParseGitHubRelease(JsonElement release)
+    {
+        string? tag = release.GetProperty("tag_name").GetString();
+        Version version = RequireCanonicalTag(tag);
+        if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
+            throw new InvalidDataException("The GitHub release is not a published stable version.");
+
+        string name = $"Remote_Buddy_Windows_{tag}_x64.zip";
+        foreach (var asset in release.GetProperty("assets").EnumerateArray())
+        {
+            if (asset.GetProperty("name").GetString() != name) continue;
+            long size = asset.GetProperty("size").GetInt64();
+            if (size > 0) return new WindowsRelease(tag!, size, version, FromGitHub: true);
+        }
+        throw new InvalidDataException("The GitHub release has no matching Windows x64 package.");
     }
 
     internal static WindowsRelease Parse(JsonElement manifest)
     {
         string? tag = manifest.GetProperty("tag").GetString();
-        if (tag is not { Length: 13 } ||
-            tag[0] is not ('v' or 'V') ||
-            tag[3] != '-' ||
-            tag[6] != '-' ||
-            tag[9] != '.' ||
-            ParseVersion(tag) is not { } version)
-        {
-            throw new InvalidDataException("Invalid Windows release tag.");
-        }
+        Version version = RequireCanonicalTag(tag);
 
         var package = manifest.GetProperty("packages").GetProperty("x64");
         string? name = package.GetProperty("name").GetString();
@@ -52,7 +94,15 @@ internal sealed record WindowsRelease(string Tag, long PackageSize, Version Vers
             throw new InvalidDataException("Invalid Windows x64 package metadata.");
         }
 
-        return new WindowsRelease(tag, size, version);
+        return new WindowsRelease(tag!, size, version);
+    }
+
+    private static Version RequireCanonicalTag(string? tag)
+    {
+        if (tag is not { Length: 13 } || ParseVersion(tag) is not { } version ||
+            !string.Equals(FormatTag(version), tag, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid Windows release tag.");
+        return version;
     }
 
     internal static Version? ParseVersion(string value)

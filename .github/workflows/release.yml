@@ -118,3 +118,22 @@ jobs:
               --generate-notes \
               --notes "Remote Buddy for Windows automated release $RELEASE_TAG."
           fi
+
+      - name: Notify the website after publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WINDOWS_WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::WINDOWS_WEBSITE_DISPATCH_TOKEN is unset; the website refresh was not triggered."
+            exit 0
+          fi
+          for delay in 0 3 10; do
+            sleep "$delay"
+            if jq -nc --arg tag "$RELEASE_TAG" '{event_type:"windows-release-published",client_payload:{tag:$tag}}' |
+              gh api --method POST repos/zfdang/remote-buddy/dispatches --input -; then
+              exit 0
+            fi
+          done
+          echo "::error::The Windows release was published, but the website dispatch failed."
+          exit 1

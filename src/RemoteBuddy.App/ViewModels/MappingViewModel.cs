@@ -456,7 +456,7 @@ public partial class MappingViewModel : ObservableObject
                 ? "Chromecast (G9N9N) 支持自定义单击、双击和长按动作；语音键固定用于遥控器麦克风。"
                 : IsT1
                     ? "T1 飞鼠遥控器正面 7 颗按键支持自定义；语音键固定用于遥控器麦克风。"
-                    : "方向键与确定键保留 Windows 原生键盘行为；其余按键可分别自定义单击、双击与长按动作，语音键固定用于遥控器麦克风。";
+                    : "方向键、确定键和菜单键保留 Windows 原生键盘行为；其余按键可分别自定义单击、双击与长按动作，语音键固定用于遥控器麦克风。";
 
     public MappingViewModel(ConfigService config) : this(config, null, null)
     {
@@ -896,6 +896,7 @@ public partial class MappingViewModel : ObservableObject
                 RemoteButton.Left => "原生 ←",
                 RemoteButton.Right => "原生 →",
                 RemoteButton.Ok => "原生 Enter",
+                RemoteButton.Menu => "原生上下文菜单",
                 _ => "原生"
             };
         }

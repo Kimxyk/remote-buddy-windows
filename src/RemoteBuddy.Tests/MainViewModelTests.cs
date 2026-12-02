@@ -767,7 +767,7 @@ public class MainViewModelTests
             // Native keyboard keys (Left, Ok) must NOT emit overlapping synthetic actions
             Assert.Empty(executedActions);
 
-            // Non-keyboard Xiaomi buttons (Home, Menu, Power, etc.) still execute mapped actions
+            // Other Xiaomi buttons still execute mapped actions
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, false);
             Assert.Equal(new[] { ButtonAction.TaskView }, executedActions);
@@ -827,6 +827,39 @@ public class MainViewModelTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003, ButtonAction.ContextMenu)]
+    [InlineData(RemoteModelType.XiaomiRC003, ButtonAction.TaskView)]
+    [InlineData(RemoteModelType.T1Remote, ButtonAction.TaskView)]
+    public void NativeMenuDoesNotAlsoExecuteAnAppMapping(RemoteModelType model, ButtonAction action)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"native-menu-{Guid.NewGuid():N}.json");
+        var config = new ConfigService(path);
+        const ulong address = 0x112233445566;
+        config.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "remote",
+            BluetoothAddress = address,
+            ModelType = model,
+            Mappings = [new ButtonMapping
+            {
+                Button = RemoteButton.Menu,
+                SingleClick = new ConfiguredButtonAction { Action = action }
+            }]
+        });
+        using var bluetooth = new TestBluetoothManager();
+        bluetooth.ReadyAddresses.Add(address);
+        var executed = new List<ConfiguredButtonAction>();
+        using var vm = new MainViewModel(config, bluetooth, executed.Add);
+
+        vm.HandleDeviceButton(address, RemoteButton.Menu, true, MainViewModel.InputSource.Etw);
+        vm.HandleDeviceButton(address, RemoteButton.Menu, true, MainViewModel.InputSource.RawInput);
+        vm.HandleDeviceButton(address, RemoteButton.Menu, false, MainViewModel.InputSource.RawInput);
+        vm.HandleDeviceButton(address, RemoteButton.Menu, false, MainViewModel.InputSource.Etw);
+
+        Assert.Empty(executed);
     }
 
     [Fact]
@@ -1764,11 +1797,15 @@ public class MainViewModelTests
             Assert.Equal(0, overlayClosed);
             Assert.Empty(inserter.InsertedTexts);
 
-            // Extra non-keyboard button (Menu) inserts normally and closes overlay
             vm.HandleDeviceButton(addr, RemoteButton.Menu, true);
             vm.HandleDeviceButton(addr, RemoteButton.Menu, false);
+            Assert.Equal(0, overlayClosed);
+            Assert.Empty(inserter.InsertedTexts);
+
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false);
             Assert.Equal(1, overlayClosed);
-            Assert.Equal(["总结一下"], inserter.InsertedTexts);
+            Assert.Single(inserter.InsertedTexts);
         }
         finally
         {

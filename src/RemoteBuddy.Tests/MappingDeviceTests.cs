@@ -243,6 +243,7 @@ public class MappingDeviceTests
 
         var vm = new MappingViewModel(config);
         Assert.Equal("原生 Enter", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+        Assert.Equal("原生上下文菜单", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.SingleClick));
         Assert.Equal("-", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
         Assert.Equal("原生 ↑", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
 

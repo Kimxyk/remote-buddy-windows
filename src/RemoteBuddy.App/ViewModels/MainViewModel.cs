@@ -1274,6 +1274,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _buttonLogicalDown[(address, button)] = isDown;
         if (ActiveOnboardingVm == null) ShowMappingPress(button, isDown, sourceDevice);
 
+        if (button == RemoteButton.Menu && RemoteDevice.IsNativeKeyboardPassthroughButton(sourceDevice.ModelType, button))
+        {
+            LogButtonRoute("native context-menu passthrough");
+            return;
+        }
+
         string phraseSource = GetPhraseRoutingSource(address);
         if (button == RemoteButton.Voice)
         {

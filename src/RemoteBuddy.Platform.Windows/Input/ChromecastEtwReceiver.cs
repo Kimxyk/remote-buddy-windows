@@ -1296,8 +1296,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
             }
 
             // The RC003 sends an eight-byte keyboard report without a report ID.
-            // Standard keys arrive through Raw Input, while dropped usages (and Menu when VK_APPS is suppressed)
-            // are recovered from this report.
+            // This report supplements Raw Input for usages Windows drops. Menu is
+            // also decoded for input diagnostics and Windows handles its native VK_APPS.
             if (attribute == XiaomiKeyboardAttribute && report.Length == 8)
             {
                 if (report[0] != 0 || report[1] != 0) return false;

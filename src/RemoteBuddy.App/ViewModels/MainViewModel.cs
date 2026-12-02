@@ -253,61 +253,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal bool IsMappingPreviewSuppressed() =>
         ActiveOnboardingVm == null && (IsMainWindowActive || IsModalConfirmationOpen) && ActivePageName == "Mapping";
 
-    internal Func<bool>? IsEtwCaptureRunningForTest { get; set; }
-
-    internal void SimulateEtwSourceBoundForTest(ulong address) => OnEtwSourceBound(address);
-
-    internal bool ShouldSuppressAppsKey()
-    {
-        if (ActiveOnboardingVm != null || IsMappingPreviewSuppressed())
-        {
-            return false;
-        }
-
-        if (!_bluetoothManager.IsConnected)
-        {
-            return false;
-        }
-
-        bool etwRunning = IsEtwCaptureRunningForTest?.Invoke() ?? _chromecastButtonReceiver.IsRunning;
-        if (!etwRunning)
-        {
-            return false;
-        }
-
-        foreach (var dev in KnownRemotes())
-        {
-            if (!_bluetoothManager.IsDeviceReady(dev.BluetoothAddress)) continue;
-            bool etwBound;
-            lock (_etwProbeLock) etwBound = _boundEtwAddresses.Contains(dev.BluetoothAddress);
-            if (!etwBound) continue;
-
-            if (_isCommonPhraseOverlayOpen && CommonPhraseStore.GetButtons(dev.ModelType).Contains(RemoteButton.Menu))
-            {
-                return true;
-            }
-
-            var foreground = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
-            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foreground?.ExecutablePath, foreground?.PackageFamilyName);
-            if (menuMapping != null && HasRemappedNonContextMenuAction(menuMapping))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasRemappedNonContextMenuAction(ButtonMapping mapping)
-    {
-        return IsNonContextMenuAction(mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action)
-            || IsNonContextMenuAction(mapping.GetEffectiveAction(ButtonTrigger.DoubleClick).Action)
-            || IsNonContextMenuAction(mapping.GetEffectiveAction(ButtonTrigger.LongPress).Action);
-
-        static bool IsNonContextMenuAction(ButtonAction action) =>
-            action is not ButtonAction.Disabled and not ButtonAction.ContextMenu;
-    }
-
     private int _buttonSourceGeneration;
 
     public event Action<WizardMode>? RequestOpenWizard;
@@ -329,10 +274,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
         _voiceKeyGuard = new RemoteVoiceKeyGuard(() =>
-            _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining)
-        {
-            ShouldSuppressAppsKey = ShouldSuppressAppsKey
-        };
+            _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);

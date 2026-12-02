@@ -140,31 +140,6 @@ public static class VirtualAudioAuditor
         }
     }
 
-    public static void EnsureEndpointUnmutedAndMaxVolume(MMDevice? device)
-    {
-        if (device == null) return;
-        try
-        {
-            if (device.AudioEndpointVolume != null)
-            {
-                if (device.AudioEndpointVolume.Mute)
-                {
-                    device.AudioEndpointVolume.Mute = false;
-                    AppLogger.Info($"Unmuted audio endpoint: {device.FriendlyName}", "VirtualAudioAuditor");
-                }
-                if (device.AudioEndpointVolume.MasterVolumeLevelScalar < 0.99f)
-                {
-                    device.AudioEndpointVolume.MasterVolumeLevelScalar = 1.0f;
-                    AppLogger.Info($"Set audio endpoint volume to 100%: {device.FriendlyName}", "VirtualAudioAuditor");
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Debug($"Failed to adjust endpoint volume for {device.FriendlyName}: {ex.Message}", "VirtualAudioAuditor");
-        }
-    }
-
     public static DriverReadinessStatus AuditCableInputDevice(bool forceRefresh = false)
     {
         lock (_auditLock)
@@ -242,8 +217,6 @@ public static class VirtualAudioAuditor
                 return status;
             }
 
-            EnsureEndpointUnmutedAndMaxVolume(cableInput);
-
             bool foundActiveOutput = false;
             bool foundDisabledOutput = false;
             try
@@ -257,7 +230,6 @@ public static class VirtualAudioAuditor
                         if (dev.State == DeviceState.Active)
                         {
                             foundActiveOutput = true;
-                            EnsureEndpointUnmutedAndMaxVolume(dev);
                         }
                         else if (dev.State == DeviceState.Disabled)
                         {
@@ -518,8 +490,6 @@ public sealed class WasapiAudioPlayer : IDisposable
                 CleanupStreamLocked();
                 return false;
             }
-
-            VirtualAudioAuditor.EnsureEndpointUnmutedAndMaxVolume(device);
 
             if (_wasapiOut != null && _waveProvider != null && _wasapiOut.PlaybackState == PlaybackState.Playing)
             {

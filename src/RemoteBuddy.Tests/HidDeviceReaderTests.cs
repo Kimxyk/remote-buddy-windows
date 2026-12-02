@@ -104,9 +104,6 @@ public class HidDeviceReaderTests
             var freshStatus = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: false);
             Assert.True(Enum.IsDefined(freshStatus));
             Assert.Equal(freshStatus, VirtualAudioAuditor.GetCachedStatus());
-
-            // Should not throw on null device
-            VirtualAudioAuditor.EnsureEndpointUnmutedAndMaxVolume(null);
         }
         finally
         {

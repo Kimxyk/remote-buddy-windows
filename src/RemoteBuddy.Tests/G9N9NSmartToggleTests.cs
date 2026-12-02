@@ -287,8 +287,17 @@ public class G9N9NSmartToggleTests
         manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop, 0x02]);
         Assert.Equal(G9N9NSmartToggleSession.Phase.AwaitingReopen, manager.SmartTogglePhaseForTest);
 
+        object stateLock = typeof(WinRtBluetoothManager).GetField("_stateLock",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(manager)!;
+        var closes = new List<(byte Session, bool LockHeld)>();
+        manager.SendClosePacketHandlerForTest = session =>
+        {
+            closes.Add((session, Monitor.IsEntered(stateLock)));
+            return Task.CompletedTask;
+        };
         manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x01, 0x01, 104]);
 
+        Assert.Equal([((byte)104, false)], closes);
         Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
         Assert.Equal(G9N9NSmartToggleSession.Phase.Idle, manager.SmartTogglePhaseForTest);
     }

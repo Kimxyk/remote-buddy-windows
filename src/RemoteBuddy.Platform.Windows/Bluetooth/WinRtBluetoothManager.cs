@@ -1236,6 +1236,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     sessionIdToClose = _currentSessionId ?? 0;
                     _lastEndedSessionId = sessionIdToClose;
                     _lastEndedSessionTimeMs = Environment.TickCount64;
+                    _smartToggle.Reset();
+                    CancelSmartToggleReopenTimer();
                     _audioPlayer.Stop();
                     _sessionState = BluetoothSessionState.Idle;
                     if (!_voiceSessionStartedEmitted) _voiceArbiter?.Release(this);
@@ -1420,22 +1422,25 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     internal Func<byte, Task>? SendClosePacketHandlerForTest { get; set; }
 
-    private async Task SendClosePacketAsync(byte sessionId)
+    private async Task SendClosePacketAsync(byte sessionId, int? expectedConnection = null, int? expectedSession = null)
     {
-        if (SendClosePacketHandlerForTest != null)
-        {
-            await SendClosePacketHandlerForTest(sessionId).ConfigureAwait(false);
-            return;
-        }
         GattCharacteristic? tx;
         ushort version;
         CancellationToken connToken;
         lock (_stateLock)
         {
+            if (expectedConnection is int connection && connection != _connectionGeneration ||
+                expectedSession is int session && session != _sessionGeneration) return;
             tx = _txCharacteristic;
             version = _capabilities?.Version ?? 0x0100;
             connToken = _connectionCts?.Token ?? CancellationToken.None;
         }
+        if (SendClosePacketHandlerForTest is { } handler)
+        {
+            await handler(sessionId).ConfigureAwait(false);
+            return;
+        }
+
         if (tx == null) return;
         try
         {
@@ -1980,13 +1985,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     {
                         AppLogger.Warn($"Rejecting non-16kHz codec (0x{codec:X2}), sending MicClose", "BluetoothManager");
                         TaskCompletionSource<bool>? openTcs = null;
+                        int rejectedGeneration;
                         lock (_stateLock)
                         {
                             if (capturedConnGen != _connectionGeneration) return;
-                            _ = SendClosePacketAsync(sessionId);
                             _smartToggle.Reset();
                             CancelSmartToggleReopenTimer();
-                            _sessionGeneration++;
+                            rejectedGeneration = ++_sessionGeneration;
                             _cancelOpenPending = true;
                             openTcs = _audioStartTcs;
                             _audioStartTcs = null;
@@ -2002,6 +2007,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             }
                         }
                         openTcs?.TrySetResult(false);
+                        _ = SendClosePacketAsync(sessionId, capturedConnGen, rejectedGeneration);
                         return;
                     }
 
@@ -2414,6 +2420,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         devToDispose?.Dispose();
     }
 
+    // Call with _stateLock held. If startup queues AudioOutputFailed, the
+    // caller must call PublishVoiceNotifications after leaving the outermost lock.
     private bool TryStartAudio()
     {
         if (_voiceArbiter?.TryAcquire(this) == false)

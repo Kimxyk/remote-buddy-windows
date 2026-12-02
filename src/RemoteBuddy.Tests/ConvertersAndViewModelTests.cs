@@ -721,7 +721,7 @@ public class ConvertersAndViewModelTests
     [Theory]
     [InlineData(CableOutputReadiness.Missing, "录音端缺失")]
     [InlineData(CableOutputReadiness.Disabled, "录音端已禁用")]
-    public void CableOutputMissingOrDisabled_UpdatesEnvironmentIntegrationsGeneralAndOnboardingViews(
+    public void CableOutputMissingOrDisabled_UpdatesEnvironmentGeneralAndOnboardingViews(
         CableOutputReadiness outputState,
         string expectedBadgeText)
     {
@@ -740,9 +740,6 @@ public class ConvertersAndViewModelTests
             Assert.Equal("#FFB347", envVm.DriverStatusBadgeColor);
             Assert.Contains("CABLE Output", envVm.StatusDescription);
 
-            var intVm = new IntegrationsViewModel(config);
-            Assert.Equal("#FFB347", intVm.VirtualCableStatusBrush);
-            Assert.Contains("CABLE Output", intVm.VirtualCableStatusDescription);
 
             using var genVm = new GeneralViewModel(config, bt, () => { }, _ => { });
             Assert.False(genVm.PermissionsReady);

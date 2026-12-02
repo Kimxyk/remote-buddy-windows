@@ -470,8 +470,6 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
 public partial class IntegrationsViewModel : ObservableObject
 {
     private readonly ConfigService _config;
-    private DriverReadinessStatus _driverStatus;
-    private CableOutputReadiness _cableOutputStatus = CableOutputReadiness.Unknown;
 
     public TargetInputTool SelectedTool => _config.Current.InputTool.Tool;
 
@@ -490,27 +488,6 @@ public partial class IntegrationsViewModel : ObservableObject
     public string CurrentShortcutDisplay => string.IsNullOrWhiteSpace(_config.Current.InputTool.Shortcut) ? "未配置" : _config.Current.InputTool.Shortcut;
 
     public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk ? "按住说话" : "单击切换";
-
-    public string VirtualCableStatusDescription => _driverStatus switch
-    {
-        DriverReadinessStatus.Ready when _cableOutputStatus == CableOutputReadiness.Disabled =>
-            "CABLE Input 已就绪，但录音端 CABLE Output 已被禁用，请在 Windows 声音设置中启用",
-        DriverReadinessStatus.Ready when _cableOutputStatus == CableOutputReadiness.Missing =>
-            "CABLE Input 已就绪，但未检测到录音端 CABLE Output，请检查系统录音设备或重新安装 VB-CABLE",
-        DriverReadinessStatus.Ready => "CABLE Input (VB-Audio Virtual Cable) 驱动已就绪",
-        DriverReadinessStatus.NotInstalled => "未检测到 VB-CABLE 驱动，请前往【环境与驱动】安装",
-        DriverReadinessStatus.Disabled => "CABLE Input 已被系统禁用，请在 Windows 声音设置中启用",
-        DriverReadinessStatus.RebootRequired => "VB-CABLE 需要重启系统完成初始化",
-        _ => "虚拟音频设备未就绪"
-    };
-
-    public string VirtualCableStatusBrush => _driverStatus switch
-    {
-        DriverReadinessStatus.Ready when _cableOutputStatus is CableOutputReadiness.Disabled or CableOutputReadiness.Missing => "#FFB347",
-        DriverReadinessStatus.Ready => "#00CC66",
-        DriverReadinessStatus.Disabled or DriverReadinessStatus.RebootRequired => "#FFB347",
-        _ => "#FF6666"
-    };
 
     private readonly Action<WizardMode>? _openWizard;
 
@@ -531,14 +508,10 @@ public partial class IntegrationsViewModel : ObservableObject
 
     public void Reload()
     {
-        _driverStatus = VirtualAudioAuditor.AuditCableInputDevice();
-        _cableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
         OnPropertyChanged(nameof(SelectedTool));
         OnPropertyChanged(nameof(CurrentToolDisplayName));
         OnPropertyChanged(nameof(CurrentShortcutDisplay));
         OnPropertyChanged(nameof(CurrentTriggerModeDisplay));
-        OnPropertyChanged(nameof(VirtualCableStatusDescription));
-        OnPropertyChanged(nameof(VirtualCableStatusBrush));
     }
 }
 

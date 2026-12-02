@@ -40,15 +40,19 @@ public sealed record VoiceShortcutOption(string Label, string Value, bool IsCust
 
 public partial class OnboardingViewModel : ObservableObject, IDisposable
 {
-    public const string WeChatVoiceSetup = "在微信输入法设置的「语音输入」页打开「快捷键全局生效」，让语音快捷键在使用其他输入法时也生效。开启「按住说话」，让快捷键与 Remote Buddy 一致，并将麦克风选为 CABLE Output (VB-Audio Virtual Cable)。在 Remote Buddy 中选择「按住说话」。";
+    private const string MicrophoneSetup = "如果输入工具支持自动检测或自动选择麦克风，可以优先试用该选项，保留电脑麦克风的日常用法。如果自动模式没有收到遥控器语音，请手动选择虚拟麦克风 CABLE Output (VB-Audio Virtual Cable)。";
 
-    public const string DoubaoVoiceSetup = "在豆包输入法设置的「语音输入」页将「全局唤起语音」设为「持续模式」，让「长按模式」的快捷键与 Remote Buddy 一致，并将麦克风选为 CABLE Output (VB-Audio Virtual Cable)。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会准备已签名的 USB/IP 虚拟键盘驱动。";
+    private const string WindowsDictationMicrophoneSetup = "使用遥控器听写时，在 Windows「设置 → 系统 → 声音 → 输入」中选择 CABLE Output (VB-Audio Virtual Cable)。";
 
-    public const string ChatterflyVoiceSetup = "安装并启动腾讯 Chatterfly，在「设置 → 语音设置」中将语音输入快捷键设为与 Remote Buddy 一致并开启「快捷键全局可用」，在「音频设置 → 麦克风」中选择 CABLE Output (VB-Audio Virtual Cable)。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会通过已签名的 USB/IP 虚拟键盘发送快捷键。";
+    public const string WeChatVoiceSetup = "在微信输入法的「语音输入」设置中，开启「快捷键全局生效」和「按住说话」。在 Remote Buddy 中也选择「按住说话」，并使用相同的快捷键。";
 
-    public const string WisprFlowVoiceSetup = "启动 Wispr Flow 并完成它的设置。在「设置 → General → Microphone」中选择 CABLE Output (VB-Audio Virtual Cable)，并确认按住说话的快捷键与 Remote Buddy 一致（Windows 默认 Ctrl+Win）。以管理员身份运行 Remote Buddy，并选择「按住说话」。";
+    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会准备已签名的 USB/IP 虚拟键盘驱动。";
 
-    public const string CustomVoiceSetup = "不限定具体语音输入工具：先在上方设定触发方式（按住说话 / 单击切换）与全局快捷键，确认目标工具的麦克风已设为 CABLE Output (VB-Audio Virtual Cable)，并以管理员身份运行 Remote Buddy；下一步将通过 USB/IP 虚拟键盘实测唤起工具并将语音转写文字写入检测框。";
+    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」，并使用与 Remote Buddy 一致的快捷键。麦克风可在「音频设置 → 麦克风」中调整。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会通过已签名的 USB/IP 虚拟键盘发送快捷键。";
+
+    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win）。以管理员身份运行 Remote Buddy，并选择「按住说话」。";
+
+    public const string CustomVoiceSetup = "在上方选择触发方式，并填写与目标工具一致的全局快捷键。以管理员身份运行 Remote Buddy，下一步用遥控器实测转写。";
 
     public static IReadOnlyList<VoiceShortcutOption> VoiceShortcutOptions { get; } =
     [
@@ -257,17 +261,25 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
     private TargetInputTool _selectedTool;
 
-    public string InputToolSetupInstructions => SelectedTool switch
+    public string InputToolSetupInstructions
     {
-        TargetInputTool.WeChatInput => WeChatVoiceSetup,
-        TargetInputTool.DoubaoInput => DoubaoVoiceSetup,
-        TargetInputTool.Chatterfly => ChatterflyVoiceSetup,
-        TargetInputTool.Typeless => "在 Typeless 中启用全局听写快捷键并保持与 Remote Buddy 一致，麦克风选为 CABLE Output (VB-Audio Virtual Cable)。默认快捷键 Ctrl+Alt+V。",
-        TargetInputTool.WisprFlow => WisprFlowVoiceSetup,
-        TargetInputTool.WindowsDictation => "请将 CABLE Output 设为 Windows 默认麦克风，并选择「单击切换」配合快捷键 Win+H。",
-        TargetInputTool.Custom => CustomVoiceSetup,
-        _ => "请在目标输入工具中将麦克风选为 CABLE Output。"
-    };
+        get
+        {
+            if (SelectedTool == TargetInputTool.WindowsDictation)
+                return "选择「单击切换」，用 Win+H 开始或停止听写。\n\n" + WindowsDictationMicrophoneSetup;
+
+            string setup = SelectedTool switch
+            {
+                TargetInputTool.WeChatInput => WeChatVoiceSetup,
+                TargetInputTool.DoubaoInput => DoubaoVoiceSetup,
+                TargetInputTool.Chatterfly => ChatterflyVoiceSetup,
+                TargetInputTool.Typeless => "在 Typeless 中启用全局听写快捷键，并在 Remote Buddy 中使用相同的快捷键。默认是 Ctrl+Alt+V。",
+                TargetInputTool.WisprFlow => WisprFlowVoiceSetup,
+                _ => CustomVoiceSetup
+            };
+            return setup + "\n\n" + MicrophoneSetup;
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHoldToTalk))]
@@ -680,7 +692,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             CableLoopbackMessage = result switch
             {
-                CableLoopbackResult.Passed => "环回通过，CABLE Output 收到了测试音。如果输入工具仍无声，请确认它选用的麦克风是 CABLE Output。",
+                CableLoopbackResult.Passed => "环回通过，CABLE Output 收到了测试音。如果自动选择麦克风时仍听不到遥控器语音，请改为手动选择 CABLE Output。",
                 CableLoopbackResult.NoSignal => "CABLE Output 未检测到测试音。请在音量混音器里检查 CABLE Input 和 Remote Buddy 的静音及音量，再到 Windows 声音设置的录制设备里检查 CABLE Output。",
                 CableLoopbackResult.EndpointUnavailable => "未找到可用的 CABLE Input 和 CABLE Output。请在 Windows 声音设置中启用这两个设备并重新检测。",
                 CableLoopbackResult.VoiceBusy => "正在使用遥控器语音。请结束语音后再测。",
@@ -963,7 +975,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 {
                     ValidationError = "转写文本框内容不能为空。请先通过遥控器转写文字。" +
                         (CableOutputStatus == CableOutputReadiness.Active
-                            ? "若仍无文字，请确认输入工具选用了 CABLE Output，并可测试 VB-CABLE 环回。"
+                            ? "若仍无文字，请确认输入工具能收到遥控器语音。自动选择无效时可手动选择 CABLE Output，或测试 VB-CABLE 环回。"
                             : DriverStatusMessage);
                     return;
                 }

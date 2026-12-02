@@ -14,7 +14,7 @@
 
 ## 设置与验收
 
-1. 在豆包「语音输入」设置中，把「全局唤起语音」设为「持续模式」，把麦克风设为 `CABLE Output (VB-Audio Virtual Cable)`。
+1. 在豆包「语音输入」设置中，把「全局唤起语音」设为「持续模式」。如果有「自动检测」或「自动选择」麦克风的选项，可以先试用。也可以手动选择 `CABLE Output (VB-Audio Virtual Cable)`。
 2. 让豆包「长按模式」的快捷键与 Remote Buddy 一致，包括左右修饰键。Buddy 显示的 `Ctrl+Shift+D` 对应左 Ctrl + 左 Shift + D。
 3. 以管理员身份运行 Remote Buddy，选中豆包和「按住说话」，按向导完成转写验收。首次使用会准备签名的 USB/IP 主机控制器。
 

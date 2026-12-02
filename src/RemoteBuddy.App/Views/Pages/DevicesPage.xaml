@@ -210,12 +210,15 @@
                                     <Border Height="1" Background="{StaticResource BorderColorBrush}" Margin="0,0,0,16"/>
 
                                     <TextBlock Text="设备详情" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,12"/>
-                                    <Grid>
-                                        <Grid.Resources>
+                                    <UniformGrid Columns="3">
+                                        <UniformGrid.Resources>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Margin" Value="0,0,12,10"/>
+                                            </Style>
                                             <Style x:Key="DetailLabel" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>
                                                 <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
-                                                <Setter Property="Margin" Value="0,0,16,0"/>
+                                                <Setter Property="Margin" Value="0,0,0,2"/>
                                             </Style>
                                             <Style x:Key="DetailValue" TargetType="TextBlock">
                                                 <Setter Property="FontSize" Value="12"/>
@@ -223,56 +226,60 @@
                                                 <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}"/>
                                                 <Setter Property="TextWrapping" Value="Wrap"/>
                                             </Style>
-                                        </Grid.Resources>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="Auto"/>
-                                        </Grid.RowDefinitions>
-
-                                        <TextBlock Text="型号" Style="{StaticResource DetailLabel}"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding ModelDisplayName}" Style="{StaticResource DetailValue}"/>
-                                        <TextBlock Grid.Row="1" Text="蓝牙地址" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"/>
-                                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FormattedAddress}" FontFamily="Consolas" Style="{StaticResource DetailValue}" Margin="0,8,0,0"/>
-                                        <TextBlock Grid.Row="2" Text="电量" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding BatteryLevel, Converter={StaticResource BatteryVisibilityConverter}}"/>
-                                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding BatteryLevel, StringFormat='{}{0}%'}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding BatteryLevel, Converter={StaticResource BatteryVisibilityConverter}}"/>
-                                        <TextBlock Grid.Row="3" Text="硬件型号" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding HardwareInformation.ModelNumber, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding HardwareInformation.ModelNumber}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding HardwareInformation.ModelNumber, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="4" Text="厂商 / 产品 ID" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding HardwareInformation.VendorProductId, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding HardwareInformation.VendorProductId}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding HardwareInformation.VendorProductId, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="5" Text="固件版本" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding HardwareInformation.FirmwareRevision, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding HardwareInformation.FirmwareRevision}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding HardwareInformation.FirmwareRevision, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="6" Text="语音协议" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding HardwareInformation.VoiceProtocol, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="6" Grid.Column="1" Text="{Binding HardwareInformation.VoiceProtocol}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding HardwareInformation.VoiceProtocol, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="7" Text="音频格式" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding HardwareInformation.AudioFormat, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding HardwareInformation.AudioFormat}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding HardwareInformation.AudioFormat, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="8" Text="音频帧大小" Style="{StaticResource DetailLabel}" Margin="0,8,16,0"
-                                                   Visibility="{Binding HardwareInformation.AudioFrameSize, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                        <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding HardwareInformation.AudioFrameSize}" Style="{StaticResource DetailValue}" Margin="0,8,0,0"
-                                                   Visibility="{Binding HardwareInformation.AudioFrameSize, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"/>
-                                    </Grid>
+                                        </UniformGrid.Resources>
+                                        <StackPanel>
+                                            <TextBlock Text="型号" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding ModelDisplayName}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="蓝牙地址" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding FormattedAddress}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding BatteryLevel, Converter={StaticResource BatteryVisibilityConverter}}">
+                                            <TextBlock Text="电量" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding BatteryLevel, StringFormat='{}{0}%'}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.ModelNumber, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="硬件型号" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.ModelNumber}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.VendorProductId, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="VID / PID" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.VendorProductId}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.HidVersionText, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="HID 版本" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.HidVersionText}" Style="{StaticResource DetailValue}" FontFamily="Consolas"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.FirmwareRevision, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="固件版本" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.FirmwareRevision}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.HardwareRevision, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="硬件版本" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.HardwareRevision}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.SoftwareRevision, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="软件版本" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.SoftwareRevision}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.ManufacturerName, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="制造商" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.ManufacturerName}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.VoiceProtocol, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="语音协议" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.VoiceProtocol}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.AudioFormat, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="音频格式" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.AudioFormat}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding HardwareInformation.AudioFrameSize, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}">
+                                            <TextBlock Text="音频帧大小" Style="{StaticResource DetailLabel}"/>
+                                            <TextBlock Text="{Binding HardwareInformation.AudioFrameSize}" Style="{StaticResource DetailValue}"/>
+                                        </StackPanel>
+                                    </UniformGrid>
                                 </StackPanel>
                             </Grid>
                         </Border>

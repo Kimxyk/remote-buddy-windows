@@ -293,7 +293,6 @@ public partial class MappingViewModel : ObservableObject
             if (SetProperty(ref _customMappingEnabled, value))
             {
                 _config.Update(cfg => cfg.CustomMappingEnabled = value);
-                OnPropertyChanged(nameof(MappingStatusText));
             }
         }
     }
@@ -472,14 +471,6 @@ public partial class MappingViewModel : ObservableObject
                     ? "T1 飞鼠遥控器正面 7 颗按键支持自定义；语音键固定用于遥控器麦克风。"
                     : "方向键与确定键保留 Windows 原生键盘行为；其余按键可分别自定义单击、双击与长按动作，语音键固定用于遥控器麦克风。";
 
-    public string MappingStatusText => !CustomMappingEnabled
-        ? "按键映射未启用（所有按键保持 Windows 原生输入）"
-        : SelectedDevice == null
-            ? "尚未选择遥控器"
-            : SelectedDevice.IsConnected
-                ? $"按键映射已启用 · {SelectedDevice.Name} 已连接"
-                : $"按键映射已启用 · 等待 {SelectedDevice.Name} 连接";
-
     public MappingViewModel(ConfigService config) : this(config, null, null)
     {
     }
@@ -523,7 +514,6 @@ public partial class MappingViewModel : ObservableObject
         EditingTrigger = null;
         RefreshApplicationScopes();
         OnPropertyChanged(nameof(DeviceNote));
-        OnPropertyChanged(nameof(MappingStatusText));
         OnPropertyChanged(nameof(IsG9N9N));
         OnPropertyChanged(nameof(IsG9N9NLayout));
         OnPropertyChanged(nameof(IsGY3LELayout));
@@ -1140,7 +1130,6 @@ public partial class MappingViewModel : ObservableObject
 
         SelectedMapping = CurrentMappings.FirstOrDefault(m => m.Button == RemoteButton.Ok)
             ?? CurrentMappings.FirstOrDefault();
-        OnPropertyChanged(nameof(MappingStatusText));
         CanvasStateChanged?.Invoke();
     }
 
@@ -1343,6 +1332,5 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(TriggerTimingHint));
         OnPropertyChanged(nameof(IsTriggerTimingWarning));
         OnPropertyChanged(nameof(HasTriggerTimingHint));
-        OnPropertyChanged(nameof(MappingStatusText));
     }
 }

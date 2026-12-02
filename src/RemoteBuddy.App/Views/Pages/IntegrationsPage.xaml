@@ -97,7 +97,9 @@
             </Grid>
 
             <!-- Presets Section Header -->
-            <TextBlock Text="支持的语音工具" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,12"/>
+            <TextBlock Text="支持的语音工具" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+            <TextBlock Text="{x:Static vm:OnboardingViewModel.MicrophoneSetup}" FontSize="12"
+                       Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
 
             <!-- Presets Grid -->
             <Grid Margin="0,0,0,24">

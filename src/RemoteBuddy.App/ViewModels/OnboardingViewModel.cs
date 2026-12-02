@@ -40,7 +40,7 @@ public sealed record VoiceShortcutOption(string Label, string Value, bool IsCust
 
 public partial class OnboardingViewModel : ObservableObject, IDisposable
 {
-    private const string MicrophoneSetup = "如果输入工具支持自动检测或自动选择麦克风，可以优先试用该选项，保留电脑麦克风的日常用法。如果自动模式没有收到遥控器语音，请手动选择虚拟麦克风 CABLE Output (VB-Audio Virtual Cable)。";
+    public const string MicrophoneSetup = "如果输入工具支持自动检测或自动选择麦克风，可以优先试用该选项，保留电脑麦克风的日常用法。如果自动模式没有收到遥控器语音，请手动选择虚拟麦克风 CABLE Output (VB-Audio Virtual Cable)。";
 
     private const string WindowsDictationMicrophoneSetup = "使用遥控器听写时，在 Windows「设置 → 系统 → 声音 → 输入」中选择 CABLE Output (VB-Audio Virtual Cable)。";
 

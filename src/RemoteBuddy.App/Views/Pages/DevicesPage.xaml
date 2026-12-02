@@ -81,6 +81,7 @@
                                                 <TextBlock.ToolTip>
                                                     <StackPanel>
                                                         <TextBlock Text="{Binding Name}"/>
+                                                        <TextBlock Text="{Binding ModelDisplayName}"/>
                                                         <TextBlock Text="{Binding IsConnected, Converter={StaticResource BoolToConnectionTextConverter}}"/>
                                                     </StackPanel>
                                                 </TextBlock.ToolTip>

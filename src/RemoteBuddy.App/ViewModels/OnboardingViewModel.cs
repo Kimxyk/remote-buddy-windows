@@ -922,18 +922,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    public bool SaveToolConfig()
-    {
-        if (!ValidateToolConfig()) return false;
-        _config.Update(cfg =>
-        {
-            cfg.InputTool.Tool = SelectedTool;
-            cfg.InputTool.TriggerMode = TriggerMode;
-            cfg.InputTool.Shortcut = ShortcutText;
-        });
-        return true;
-    }
-
     public string NextButtonText => CurrentStep == TotalSteps ? "完成" : "下一步";
     public bool CanGoPrevious => CurrentStep > 1;
 
@@ -1045,7 +1033,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (!CanSkipSetup) return;
         if (CurrentWizardStep is WizardStep.AudioTest or WizardStep.TranscriptionVerify)
             _ = _bt.StopVoiceSessionAsync();
-        _config.Update(cfg => cfg.HasSkippedOnboarding = true);
+        if (!_config.TrySaveOnboarding(null, null, completed: false, out _))
+        {
+            ValidationError = "无法保存设置，请检查配置目录后重试。";
+            return;
+        }
         AppLogger.Info($"First-time setup skipped at {CurrentWizardStep}", "OnboardingViewModel");
         RequestClose?.Invoke();
     }
@@ -1083,12 +1075,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 ValidationError = "遥控器未连接，无法完成设置。";
                 return;
             }
-            if (!SaveToolConfig()) return;
-            _config.Update(cfg =>
-            {
-                cfg.HasCompletedOnboarding = true;
-                cfg.HasSkippedOnboarding = false;
-            }, save: SelectedDevice == null);
         }
         else if (Mode == WizardMode.DeviceOnly)
         {
@@ -1098,9 +1084,16 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 return;
             }
         }
-        else if (Mode == WizardMode.Integration)
+        InputToolConfig? tool = null;
+        if (Mode is WizardMode.Full or WizardMode.Integration)
         {
-            if (!SaveToolConfig()) return;
+            if (!ValidateToolConfig()) return;
+            tool = new InputToolConfig
+            {
+                Tool = SelectedTool,
+                TriggerMode = TriggerMode,
+                Shortcut = ShortcutText
+            };
         }
 
         if (SelectedDevice != null)
@@ -1117,14 +1110,14 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     SelectedDevice.HidCaptureStatus = "已就绪 (RawInput & Direct Stream)";
                 }
             }
+        }
 
-            SelectedDevice = _config.UpsertDevice(SelectedDevice, select: true, save: true);
-            AppLogger.Info($"Wizard completed: device '{SelectedDevice.Name}' (0x{SelectedDevice.BluetoothAddress:X12}) added to configuration", "OnboardingViewModel");
-        }
-        else if (Mode != WizardMode.Full)
+        if (!_config.TrySaveOnboarding(tool, SelectedDevice, Mode == WizardMode.Full ? true : null, out var savedDevice))
         {
-            _config.Save();
+            ValidationError = "无法保存设置，请检查配置目录后重试。";
+            return;
         }
+        SelectedDevice = savedDevice;
         IsCompleted = true;
         AppLogger.Info($"Wizard completed (Mode={Mode}) and configuration saved", "OnboardingViewModel");
         RequestClose?.Invoke();

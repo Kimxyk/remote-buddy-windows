@@ -297,51 +297,7 @@ public class ConfigService
         bool saveFailureChanged = false;
         lock (_lock)
         {
-            if (string.IsNullOrEmpty(device.Id))
-            {
-                device.Id = device.BluetoothAddress != 0
-                    ? device.BluetoothAddress.ToString("X12")
-                    : Guid.NewGuid().ToString("N");
-            }
-
-            var existing = Current.Devices.FirstOrDefault(d => d.MatchesPhysicalDevice(device));
-            if (existing != null)
-            {
-                if (!string.IsNullOrWhiteSpace(device.Name)) existing.Name = device.Name;
-                if (device.ModelType != RemoteModelType.Unknown) existing.ModelType = device.ModelType;
-                if (device.ContainerId.HasValue) existing.ContainerId = device.ContainerId;
-                if (!string.IsNullOrEmpty(device.HidDevicePath))
-                {
-                    existing.HidDevicePath = device.HidDevicePath;
-                    existing.HidUsagePage = device.HidUsagePage;
-                    existing.HidUsage = device.HidUsage;
-                    existing.HidReportLength = device.HidReportLength;
-                    existing.HidCaptureStatus = device.HidCaptureStatus;
-                }
-                if (existing.Mappings == null || existing.Mappings.Count == 0)
-                {
-                    existing.Mappings = device.Mappings is { Count: > 0 }
-                        ? device.Mappings
-                        : RemoteDevice.CreateDefaultMappings(existing.ModelType);
-                }
-
-                Current.Devices.RemoveAll(d => !ReferenceEquals(d, existing) && d.MatchesPhysicalDevice(device));
-                canonical = existing;
-            }
-            else
-            {
-                if (device.Mappings == null || device.Mappings.Count == 0)
-                {
-                    device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
-                }
-                Current.Devices.Add(device);
-                canonical = device;
-            }
-
-            if (select)
-            {
-                Current.SelectedDeviceId = canonical.Id;
-            }
+            canonical = UpsertDeviceLocked(Current, device, select);
             if (save)
             {
                 SaveLocked(out saveFailureChanged);
@@ -349,6 +305,86 @@ public class ConfigService
         }
         if (saveFailureChanged) SaveFailureChanged?.Invoke();
         return canonical;
+    }
+
+    private static RemoteDevice UpsertDeviceLocked(AppConfig config, RemoteDevice device, bool select)
+    {
+        RemoteDevice canonical;
+        if (string.IsNullOrEmpty(device.Id))
+        {
+            device.Id = device.BluetoothAddress != 0
+                ? device.BluetoothAddress.ToString("X12")
+                : Guid.NewGuid().ToString("N");
+        }
+
+        var existing = config.Devices.FirstOrDefault(d => d.MatchesPhysicalDevice(device));
+        if (existing != null)
+        {
+            if (!string.IsNullOrWhiteSpace(device.Name)) existing.Name = device.Name;
+            if (device.ModelType != RemoteModelType.Unknown) existing.ModelType = device.ModelType;
+            if (device.ContainerId.HasValue) existing.ContainerId = device.ContainerId;
+            if (!string.IsNullOrEmpty(device.HidDevicePath))
+            {
+                existing.HidDevicePath = device.HidDevicePath;
+                existing.HidUsagePage = device.HidUsagePage;
+                existing.HidUsage = device.HidUsage;
+                existing.HidReportLength = device.HidReportLength;
+                existing.HidCaptureStatus = device.HidCaptureStatus;
+            }
+            if (existing.Mappings == null || existing.Mappings.Count == 0)
+            {
+                existing.Mappings = device.Mappings is { Count: > 0 }
+                    ? device.Mappings
+                    : RemoteDevice.CreateDefaultMappings(existing.ModelType);
+            }
+
+            config.Devices.RemoveAll(d => !ReferenceEquals(d, existing) && d.MatchesPhysicalDevice(device));
+            canonical = existing;
+        }
+        else
+        {
+            if (device.Mappings == null || device.Mappings.Count == 0)
+            {
+                device.Mappings = RemoteDevice.CreateDefaultMappings(device.ModelType);
+            }
+            config.Devices.Add(device);
+            canonical = device;
+        }
+
+        if (select)
+        {
+            config.SelectedDeviceId = canonical.Id;
+        }
+        return canonical;
+    }
+
+    public bool TrySaveOnboarding(InputToolConfig? tool, RemoteDevice? device, bool? completed, out RemoteDevice? savedDevice)
+    {
+        bool saved;
+        bool saveFailureChanged;
+        savedDevice = null;
+        lock (_lock)
+        {
+            var draft = CreateSnapshot(Current);
+            Apply(draft);
+            saved = SaveLocked(out saveFailureChanged, CreateSnapshot(draft));
+            if (saved) savedDevice = Apply(Current);
+        }
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return saved;
+
+        RemoteDevice? Apply(AppConfig config)
+        {
+            if (completed is true) config.HasCompletedOnboarding = true;
+            if (completed.HasValue) config.HasSkippedOnboarding = !completed.Value;
+            if (tool != null)
+            {
+                config.InputTool.Tool = tool.Tool;
+                config.InputTool.TriggerMode = tool.TriggerMode;
+                config.InputTool.Shortcut = tool.Shortcut;
+            }
+            return device == null ? null : UpsertDeviceLocked(config, device, select: true);
+        }
     }
 
     public void Update(Action<AppConfig> mutator, bool save = true)
@@ -378,22 +414,22 @@ public class ConfigService
         return succeeded;
     }
 
-    private bool SaveLocked(out bool saveFailureChanged)
+    private bool SaveLocked(out bool saveFailureChanged, AppConfig? snapshot = null)
     {
-        bool succeeded = TryWriteSnapshotLocked();
+        bool succeeded = TryWriteSnapshotLocked(snapshot);
         bool hasFailure = !succeeded;
         saveFailureChanged = _hasSaveFailure != hasFailure;
         Volatile.Write(ref _hasSaveFailure, hasFailure);
         return succeeded;
     }
 
-    private bool TryWriteSnapshotLocked()
+    private bool TryWriteSnapshotLocked(AppConfig? snapshot = null)
     {
         string tempFile = _configFilePath + $".{Guid.NewGuid():N}.tmp";
         bool cleanupNeeded = true;
         try
         {
-            var snapshot = CreateSnapshot(Current);
+            snapshot ??= CreateSnapshot(Current);
             string? dir = Path.GetDirectoryName(_configFilePath);
             if (!string.IsNullOrEmpty(dir))
             {

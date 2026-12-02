@@ -189,6 +189,7 @@ public sealed class EnumToDisplayNameConverter : IValueConverter
             TargetInputTool.DoubaoInput => "豆包输入法 / 客户端",
             TargetInputTool.Chatterfly => "腾讯 Chatterfly",
             TargetInputTool.Typeless => "Typeless 智能转写",
+            TargetInputTool.WisprFlow => "Wispr Flow",
             TargetInputTool.WindowsDictation => "Windows 语音听写 (Win+H)",
             TargetInputTool.Custom => "其他语音工具",
             VoiceTriggerMode.HoldToTalk => "按住说话 (Hold to Talk)",

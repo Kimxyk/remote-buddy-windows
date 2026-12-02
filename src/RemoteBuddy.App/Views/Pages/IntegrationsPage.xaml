@@ -124,6 +124,8 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="14"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="14"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <!-- Tool 1: WeChat Input -->
@@ -214,8 +216,25 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Tool 5: Windows Dictation -->
                 <Border Grid.Row="4" Grid.Column="0"
+                        Background="{Binding SelectedTool, Converter={StaticResource ActiveToolBackgroundConverter}, ConverterParameter=WisprFlow}"
+                        BorderBrush="{Binding SelectedTool, Converter={StaticResource ActiveToolBorderConverter}, ConverterParameter=WisprFlow}"
+                        BorderThickness="1.5" CornerRadius="12" Padding="18">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <Border DockPanel.Dock="Right" Background="#1C3827" BorderBrush="#2D6A42" BorderThickness="1" CornerRadius="10" Padding="8,2"
+                                    Visibility="{Binding SelectedTool, Converter={StaticResource EqualValueToVisibilityConverter}, ConverterParameter=WisprFlow}">
+                                <TextBlock Text="当前使用" FontSize="11" Foreground="#44FF88" FontWeight="SemiBold"/>
+                            </Border>
+                            <TextBlock Text="Wispr Flow" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}"/>
+                        </DockPanel>
+                        <TextBlock Text="{x:Static vm:OnboardingViewModel.WisprFlowVoiceSetup}"
+                                   FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Windows Dictation -->
+                <Border Grid.Row="4" Grid.Column="2"
                         Background="{Binding SelectedTool, Converter={StaticResource ActiveToolBackgroundConverter}, ConverterParameter=WindowsDictation}"
                         BorderBrush="{Binding SelectedTool, Converter={StaticResource ActiveToolBorderConverter}, ConverterParameter=WindowsDictation}"
                         BorderThickness="1.5" CornerRadius="12" Padding="18">
@@ -236,8 +255,8 @@
                     </DockPanel>
                 </Border>
 
-                <!-- Tool 6: Custom / Other Voice Tools -->
-                <Border Grid.Row="4" Grid.Column="2"
+                <!-- Custom / Other Voice Tools -->
+                <Border Grid.Row="6" Grid.ColumnSpan="3"
                         Background="{Binding SelectedTool, Converter={StaticResource ActiveToolBackgroundConverter}, ConverterParameter=Custom}"
                         BorderBrush="{Binding SelectedTool, Converter={StaticResource ActiveToolBorderConverter}, ConverterParameter=Custom}"
                         BorderThickness="1.5" CornerRadius="12" Padding="18">

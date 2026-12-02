@@ -324,7 +324,8 @@ public enum TargetInputTool
     Chatterfly,
     Typeless,
     WindowsDictation,
-    Custom
+    Custom,
+    WisprFlow
 }
 
 public enum VoiceTriggerMode

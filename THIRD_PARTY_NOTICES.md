@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This distribution of Remote Buddy for Windows includes third-party software components licensed under open-source licenses. Remote Buddy itself is licensed under the GNU General Public License v3.0 (GPL-3.0-only). Complete source code for each release is available at the matching Git tag at:
+This distribution of Remote Buddy for Windows includes third-party software components licensed under open-source licenses. Remote Buddy itself is licensed under the GNU General Public License v3.0 (GPL-3.0-only). The Windows release includes a matching `_source.zip` with the application, HIDMaestro SDK, and bundled usbip-win2 driver source archives. Its manifest records the source commits and SHA-256 digests and identifies the corresponding binary package. The application's Git tags are available at:
 <https://github.com/zfdang/remote-buddy-windows>
 
 ---

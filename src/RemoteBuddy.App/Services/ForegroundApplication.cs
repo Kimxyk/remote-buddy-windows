@@ -10,14 +10,15 @@ namespace RemoteBuddy.App.Services;
 internal readonly record struct ForegroundApplication(
     uint ProcessId,
     string? ExecutablePath,
-    string? PackageFamilyName)
+    string? PackageFamilyName,
+    nint WindowHandle)
 {
     public static ForegroundApplication? Capture()
     {
         nint window = GetForegroundWindow();
         if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0) return null;
 
-        return new(processId, ReadExecutablePath(processId), TryReadPackageFamilyName(processId));
+        return new(processId, ReadExecutablePath(processId), TryReadPackageFamilyName(processId), window);
     }
 
     public bool IsCurrentApplication()
@@ -31,6 +32,10 @@ internal readonly record struct ForegroundApplication(
             (ExecutablePath is not null &&
              string.Equals(ExecutablePath, ReadExecutablePath(processId), StringComparison.OrdinalIgnoreCase));
     }
+
+    internal bool IsExactForegroundWindow() =>
+        WindowHandle != 0 && GetForegroundWindow() == WindowHandle &&
+        GetWindowThreadProcessId(WindowHandle, out uint pid) != 0 && pid == ProcessId;
 
     internal static string? TryReadPackageFamilyName(uint processId)
     {
@@ -47,7 +52,7 @@ internal readonly record struct ForegroundApplication(
         return result == 0 && name.Length > 0 ? name.ToString() : null;
     }
 
-    private static string? ReadExecutablePath(uint processId)
+    internal static string? ReadExecutablePath(uint processId)
     {
         const uint queryLimitedInformation = 0x1000;
         using var process = OpenProcess(queryLimitedInformation, false, processId);

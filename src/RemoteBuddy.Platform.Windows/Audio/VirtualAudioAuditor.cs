@@ -140,31 +140,6 @@ public static class VirtualAudioAuditor
         }
     }
 
-    public static void EnsureEndpointUnmutedAndMaxVolume(MMDevice? device)
-    {
-        if (device == null) return;
-        try
-        {
-            if (device.AudioEndpointVolume != null)
-            {
-                if (device.AudioEndpointVolume.Mute)
-                {
-                    device.AudioEndpointVolume.Mute = false;
-                    AppLogger.Info($"Unmuted audio endpoint: {device.FriendlyName}", "VirtualAudioAuditor");
-                }
-                if (device.AudioEndpointVolume.MasterVolumeLevelScalar < 0.99f)
-                {
-                    device.AudioEndpointVolume.MasterVolumeLevelScalar = 1.0f;
-                    AppLogger.Info($"Set audio endpoint volume to 100%: {device.FriendlyName}", "VirtualAudioAuditor");
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Debug($"Failed to adjust endpoint volume for {device.FriendlyName}: {ex.Message}", "VirtualAudioAuditor");
-        }
-    }
-
     public static DriverReadinessStatus AuditCableInputDevice(bool forceRefresh = false)
     {
         lock (_auditLock)
@@ -242,8 +217,6 @@ public static class VirtualAudioAuditor
                 return status;
             }
 
-            EnsureEndpointUnmutedAndMaxVolume(cableInput);
-
             bool foundActiveOutput = false;
             bool foundDisabledOutput = false;
             try
@@ -257,7 +230,6 @@ public static class VirtualAudioAuditor
                         if (dev.State == DeviceState.Active)
                         {
                             foundActiveOutput = true;
-                            EnsureEndpointUnmutedAndMaxVolume(dev);
                         }
                         else if (dev.State == DeviceState.Disabled)
                         {
@@ -405,12 +377,14 @@ internal sealed class PreRollWaveProvider : IWaveProvider
     private readonly int _preRollBytes;
     private readonly object _gateLock = new();
     private bool _released;
+    private bool _dispatchAllowed;
 
-    public PreRollWaveProvider(BufferedWaveProvider inner, int preRollBytes = 1600)
+    public PreRollWaveProvider(BufferedWaveProvider inner, int preRollBytes = 1600, bool dispatchAllowed = true)
     {
         _inner = inner;
         _preRollBytes = Math.Max(0, preRollBytes);
         _released = _preRollBytes == 0;
+        _dispatchAllowed = dispatchAllowed;
     }
 
     public WaveFormat WaveFormat => _inner.WaveFormat;
@@ -420,15 +394,21 @@ internal sealed class PreRollWaveProvider : IWaveProvider
         get { lock (_gateLock) return _released; }
     }
 
+    public void AllowDispatch()
+    {
+        lock (_gateLock) _dispatchAllowed = true;
+    }
+
     public void ReleasePreRoll()
     {
         lock (_gateLock) _released = true;
     }
 
-    public void Reset()
+    public void Reset(bool dispatchAllowed = true)
     {
         lock (_gateLock)
         {
+            _dispatchAllowed = dispatchAllowed;
             _inner.ClearBuffer();
             _released = _preRollBytes == 0;
         }
@@ -443,7 +423,7 @@ internal sealed class PreRollWaveProvider : IWaveProvider
             {
                 _released = true;
             }
-            allowRead = _released;
+            allowRead = _dispatchAllowed && _released;
         }
 
         if (!allowRead)
@@ -474,10 +454,13 @@ public sealed class WasapiAudioPlayer : IDisposable
     private volatile bool _stopRequested;
     private volatile bool _disposed;
     private int _recoveryAttempts;
+    private long _playbackGeneration;
+    private bool _dispatchAllowed = true;
+    internal long PlaybackGeneration => Volatile.Read(ref _playbackGeneration);
 
     internal Func<MMDevice?> ResolveDeviceForTest { get; set; } = VirtualAudioAuditor.GetCableInputDevice;
 
-    public event Action<string>? PlaybackRecoveryFailed;
+    public event Action<long, string>? PlaybackRecoveryFailed;
 
     public bool IsActive
     {
@@ -490,19 +473,31 @@ public sealed class WasapiAudioPlayer : IDisposable
         }
     }
 
-    public bool Start(MMDevice? device = null)
+    public bool Start(MMDevice? device = null, bool waitForShortcut = false)
     {
-        return StartInternal(device, resetRecoveryCount: true);
+        return StartInternal(device, resetRecoveryCount: true, waitForShortcut);
     }
 
-    private bool StartInternal(MMDevice? device, bool resetRecoveryCount)
+    internal void AllowDispatch(long generation)
+    {
+        lock (_lock)
+        {
+            if (generation != PlaybackGeneration || _stopRequested || _disposed) return;
+            _dispatchAllowed = true;
+            _preRollProvider?.AllowDispatch();
+        }
+    }
+
+    private bool StartInternal(MMDevice? device, bool resetRecoveryCount, bool waitForShortcut = false)
     {
         lock (_lock)
         {
             if (_disposed) return false;
             if (resetRecoveryCount)
             {
+                Interlocked.Increment(ref _playbackGeneration);
                 _stopRequested = false;
+                _dispatchAllowed = !waitForShortcut;
                 _recoveryAttempts = 0;
             }
             else if (_stopRequested)
@@ -519,12 +514,10 @@ public sealed class WasapiAudioPlayer : IDisposable
                 return false;
             }
 
-            VirtualAudioAuditor.EnsureEndpointUnmutedAndMaxVolume(device);
-
             if (_wasapiOut != null && _waveProvider != null && _wasapiOut.PlaybackState == PlaybackState.Playing)
             {
                 if (ownsDevice) device.Dispose();
-                _preRollProvider?.Reset();
+                _preRollProvider?.Reset(_dispatchAllowed);
                 return true;
             }
 
@@ -539,10 +532,12 @@ public sealed class WasapiAudioPlayer : IDisposable
                 var wasapiOut = new WasapiOut(device, AudioClientShareMode.Shared, useEventSync: true, latency: 20);
                 var waveProvider = new BufferedWaveProvider(_format)
                 {
-                    BufferDuration = TimeSpan.FromMilliseconds(500),
+                    // Keep extra headroom for focus and shortcut dispatch. The read
+                    // provider still releases playback at its usual pre-roll threshold.
+                    BufferDuration = TimeSpan.FromMilliseconds(_dispatchAllowed ? 500 : 750),
                     DiscardOnBufferOverflow = true
                 };
-                var preRollProvider = new PreRollWaveProvider(waveProvider, DefaultPreRollBytes);
+                var preRollProvider = new PreRollWaveProvider(waveProvider, DefaultPreRollBytes, _dispatchAllowed);
 
                 VbCableLoopbackProbe.BeginVoicePlayback();
                 _wasapiOut = wasapiOut;
@@ -603,9 +598,11 @@ public sealed class WasapiAudioPlayer : IDisposable
         if (_stopRequested || _disposed) return;
 
         bool shouldRecover;
+        long generation;
         lock (_lock)
         {
-            if (!ReferenceEquals(sender, _wasapiOut)) return;
+            if (_stopRequested || _disposed || !ReferenceEquals(sender, _wasapiOut)) return;
+            generation = PlaybackGeneration;
             if (_recoveryAttempts >= MaxRecoveryAttempts)
             {
                 shouldRecover = false;
@@ -626,26 +623,34 @@ public sealed class WasapiAudioPlayer : IDisposable
             AppLogger.Warn("WASAPI playback stopped unexpectedly without exception", "WasapiAudioPlayer");
         }
 
-        VirtualAudioAuditor.ResetDeviceCache();
-
-        if (!shouldRecover)
-        {
-            PlaybackRecoveryFailed?.Invoke("虚拟音频输出流连续中断且恢复次数已耗尽");
-            return;
-        }
-
-        // Recover off the playback callback thread to avoid Dispose() self-join deadlocks
-        _ = Task.Run(RunRecoveryAttempt);
+        // Recover off the playback callback thread to avoid Dispose() self-join deadlocks.
+        _ = Task.Run(() => RunRecoveryAttempt(generation, sender, shouldRecover));
     }
 
-    internal void RunRecoveryAttempt()
+    internal void RunRecoveryAttempt(long generation, object? stoppedPlayback, bool shouldRecover = true)
     {
-        if (_disposed || _stopRequested) return;
-        AppLogger.Info("Attempting automatic WASAPI stream recovery...", "WasapiAudioPlayer");
-        if (!StartInternal(device: null, resetRecoveryCount: false) && !_disposed && !_stopRequested)
+        string reason;
+        lock (_lock)
         {
-            PlaybackRecoveryFailed?.Invoke("虚拟音频输出流自动恢复失败，请检查 VB-CABLE 设备状态");
+            if (_disposed || _stopRequested || generation != PlaybackGeneration ||
+                !ReferenceEquals(stoppedPlayback, _wasapiOut)) return;
+
+            if (shouldRecover)
+            {
+                VirtualAudioAuditor.ResetDeviceCache();
+                AppLogger.Info("Attempting automatic WASAPI stream recovery...", "WasapiAudioPlayer");
+                if (StartInternal(device: null, resetRecoveryCount: false)) return;
+                reason = "虚拟音频输出流自动恢复失败，请检查 VB-CABLE 设备状态";
+            }
+            else
+            {
+                reason = "虚拟音频输出流连续中断且恢复次数已耗尽";
+            }
         }
+
+        // The caller also validates the generation against its current voice session.
+        if (!_disposed && !_stopRequested && generation == PlaybackGeneration)
+            PlaybackRecoveryFailed?.Invoke(generation, reason);
     }
 
     public void WriteSamples(ReadOnlySpan<short> samples)
@@ -672,6 +677,7 @@ public sealed class WasapiAudioPlayer : IDisposable
         PreRollWaveProvider? preRoll;
         lock (_lock)
         {
+            if (!_dispatchAllowed) return;
             preRoll = _preRollProvider;
         }
         preRoll?.ReleasePreRoll();
@@ -720,41 +726,6 @@ public sealed class WasapiAudioPlayer : IDisposable
         }
     }
 
-    public void Drain(int maxTimeoutMs = 450)
-    {
-        PreRollWaveProvider? preRoll;
-        lock (_lock)
-        {
-            preRoll = _preRollProvider;
-        }
-        preRoll?.ReleasePreRoll();
-
-        int timeoutMs = Math.Max(maxTimeoutMs, 20);
-        var sw = Stopwatch.StartNew();
-        while (sw.ElapsedMilliseconds < timeoutMs)
-        {
-            int bytesLeft;
-            bool playing;
-            lock (_lock)
-            {
-                playing = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
-                bytesLeft = _waveProvider?.BufferedBytes ?? 0;
-            }
-            if (!playing) return;
-            if (bytesLeft == 0) break;
-            Thread.Sleep(Math.Min(12, Math.Max(1, timeoutMs - (int)sw.ElapsedMilliseconds)));
-        }
-        bool stillPlaying;
-        lock (_lock)
-        {
-            stillPlaying = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
-        }
-        if (stillPlaying)
-        {
-            Thread.Sleep(45);
-        }
-    }
-
     public void Stop() => StopInternal(resetRecoveryCount: true);
 
     private void StopInternal(bool resetRecoveryCount)
@@ -762,6 +733,7 @@ public sealed class WasapiAudioPlayer : IDisposable
         _stopRequested = true;
         lock (_lock)
         {
+            Interlocked.Increment(ref _playbackGeneration);
             _stopRequested = true;
             if (resetRecoveryCount)
             {

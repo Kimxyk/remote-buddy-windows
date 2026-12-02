@@ -31,6 +31,15 @@ public class ConvertersAndViewModelTests
         public RemoteDeviceInformation? ConnectedDeviceInformation { get; private set; }
         public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
         public bool ConnectResult { get; set; } = true;
+        public Dictionary<ulong, (float Gain, G9N9NVoiceButtonMode Mode)> VoiceSettings { get; } = [];
+
+        public void SetDeviceVoiceSettings(RemoteDevice device)
+        {
+            VoiceSettings[device.BluetoothAddress] = (device.Gain, device.VoiceButtonMode);
+            if (device.BluetoothAddress != ConnectedDeviceAddress) return;
+            CurrentGain = device.Gain;
+            VoiceButtonMode = device.VoiceButtonMode;
+        }
 
         public event Action<RemoteDevice>? DeviceDiscovered;
         public event Action<ulong, bool, string>? ConnectionStatusChanged;
@@ -345,6 +354,9 @@ public class ConvertersAndViewModelTests
         Assert.Equal(WizardStep.TranscriptionVerify, intWizard.CurrentWizardStep);
         Assert.Equal("第 2 步：真实输入法转写验收", intWizard.StepTitle);
 
+        dummyBt.RaiseVoiceSessionStarted();
+        intWizard.RecordVoiceShortcutDispatch(true);
+        dummyBt.RaiseAudioLevel(0.5f);
         dummyBt.RaiseVoiceSessionEnded();
         intWizard.TranscriptionTestText = "语音转写测试";
         intWizard.IsTranscriptionVerified = true;
@@ -513,6 +525,33 @@ public class ConvertersAndViewModelTests
         finally
         {
             if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void DevicesViewModel_OfflineUnselectedRemoteUpdatesReconnectPreferences()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"offline-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var active = new RemoteDevice { Id = "active", BluetoothAddress = 0x112233445566 };
+            var offline = new RemoteDevice { Id = "offline", BluetoothAddress = 0x112233445577 };
+            config.Current.Devices.AddRange([active, offline]);
+            config.Current.SelectedDeviceId = active.Id;
+            using var bluetooth = new DummyBluetoothManager { IsConnected = true, ConnectedDeviceAddress = active.BluetoothAddress };
+            using var vm = new DevicesViewModel(config, bluetooth);
+            Assert.Same(active, vm.SelectedDevice);
+            Assert.False(offline.IsConnected);
+
+            offline.Gain = 4.0f;
+            offline.VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk;
+            Assert.Equal((offline.Gain, offline.VoiceButtonMode), bluetooth.VoiceSettings[offline.BluetoothAddress]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
 
@@ -890,6 +929,9 @@ public class ConvertersAndViewModelTests
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
             Assert.Equal(tool, wizard.ActiveVerificationInputTool?.Tool);
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            bluetooth.RaiseVoiceSessionStarted();
+            wizard.RecordVoiceShortcutDispatch(true);
+            bluetooth.RaiseAudioLevel(0.5f);
             bluetooth.RaiseVoiceSessionEnded();
             wizard.TranscriptionTestText = "测试转写";
             wizard.IsTranscriptionVerified = true;
@@ -920,16 +962,19 @@ public class ConvertersAndViewModelTests
         vm.ConfirmExternalTranscription = true;
         vm.IsTranscriptionVerified = true;
 
+        bt.RaiseVoiceSessionStarted();
         bt.RaiseAudioLevel(0.5f);
         bt.RaiseVoiceSessionEnded();
         vm.NextStep();
         Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
 
+        bt.RaiseVoiceSessionStarted();
         vm.RecordVoiceShortcutDispatch(true);
         bt.RaiseVoiceSessionEnded();
         vm.NextStep();
         Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
 
+        bt.RaiseVoiceSessionStarted();
         vm.RecordVoiceShortcutDispatch(true);
         bt.RaiseAudioLevel(0.5f);
         bt.RaiseVoiceSessionEnded();
@@ -971,6 +1016,15 @@ public class ConvertersAndViewModelTests
             Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
             Assert.Contains("完成一次实际语音转写", vm.ValidationError);
 
+            bt.RaiseVoiceSessionStarted();
+            bt.RaiseVoiceSessionEnded();
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            Assert.Contains("确认快捷键已发送且收到遥控器音频", vm.ValidationError);
+
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
             bt.RaiseVoiceSessionEnded();
             vm.NextStep();
             Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
@@ -980,6 +1034,9 @@ public class ConvertersAndViewModelTests
             Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
             Assert.Equal(string.Empty, vm.TranscriptionTestText);
             Assert.False(vm.IsTranscriptionVerified);
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
             bt.RaiseVoiceSessionEnded();
             vm.IsTranscriptionVerified = true;
             vm.NextStep();

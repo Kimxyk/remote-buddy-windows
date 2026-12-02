@@ -41,13 +41,12 @@ public sealed class CommonPhraseStore
     [
         [null, RemoteButton.VolumeUp],
         [RemoteButton.Home, RemoteButton.VolumeDown],
-        [RemoteButton.Menu, RemoteButton.LiveTv]
+        [null, RemoteButton.LiveTv]
     ];
 
     public static readonly IReadOnlyList<RemoteButton?[]> T1ExtraRows =
     [
-        [RemoteButton.Mute, RemoteButton.Home],
-        [null, RemoteButton.Menu]
+        [RemoteButton.Mute, RemoteButton.Home]
     ];
 
     public static readonly IReadOnlyList<RemoteButton> AllExtraButtons =

@@ -44,8 +44,6 @@ public static class ChromecastWorkerHost
 
     private static async Task RunWorkerAsync(string pipeName, int parentPid, IReadOnlyList<EtwButtonSource> sources)
     {
-        BthPortRegistryHelper.TryConfigure();
-
         await using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         await pipe.ConnectAsync(10000).ConfigureAwait(false);
         AppLogger.Info("ChromecastWorkerHost connected to parent pipe", "ChromecastWorkerHost");

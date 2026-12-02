@@ -111,6 +111,7 @@ public sealed class HidDeviceReader : IDisposable
         uint ReportLength);
 
     public event Action<RemoteButton, bool>? ButtonEvent;
+    public event Action? ReadEnded;
 
     private SafeFileHandle? _handle;
     private CancellationTokenSource? _cts;
@@ -278,6 +279,7 @@ public sealed class HidDeviceReader : IDisposable
             {
                 int err = Marshal.GetLastWin32Error();
                 AppLogger.Warn($"HidDeviceReader: Failed to open '{path}', Win32Error={err}", "HidDeviceReader");
+                handle.Dispose();
                 return false;
             }
 
@@ -375,6 +377,10 @@ public sealed class HidDeviceReader : IDisposable
             {
                 AppLogger.Warn($"HidDeviceReader read loop exception: model={modelType}, path={path}, error={ex.Message}", "HidDeviceReader");
             }
+        }
+        finally
+        {
+            if (!cancellationToken.IsCancellationRequested) ReadEnded?.Invoke();
         }
     }
 

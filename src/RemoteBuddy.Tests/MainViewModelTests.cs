@@ -767,7 +767,7 @@ public class MainViewModelTests
             // Native keyboard keys (Left, Ok) must NOT emit overlapping synthetic actions
             Assert.Empty(executedActions);
 
-            // Non-keyboard Xiaomi buttons (Home, Menu, Power, etc.) still execute mapped actions
+            // Other Xiaomi buttons still execute mapped actions
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, true);
             vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Home, false);
             Assert.Equal(new[] { ButtonAction.TaskView }, executedActions);
@@ -776,6 +776,90 @@ public class MainViewModelTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void DirectDirections_ReleaseAcrossSourcesAndKeepOtherRemoteOwners()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direction-owners-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            foreach (ulong address in new ulong[] { 0x112233445566, 0x112233445577 })
+            {
+                bluetooth.ReadyAddresses.Add(address);
+                config.Current.Devices.Add(new RemoteDevice
+                {
+                    Id = address.ToString("X12"), BluetoothAddress = address,
+                    Name = "Chromecast Remote", ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings = [new ButtonMapping
+                    {
+                        Button = RemoteButton.Left,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }]
+                });
+            }
+
+            const ulong first = 0x112233445566;
+            const ulong second = 0x112233445577;
+            var edges = new List<bool>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectionalKeyForTest = (_, up) => { edges.Add(up); return true; }
+            };
+
+            vm.HandleDeviceButton(first, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(first, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(first, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(second, RemoteButton.Left, true);
+            vm.HandleDeviceButton(first, RemoteButton.Left, false, MainViewModel.InputSource.HidReader);
+            Assert.Equal([false, true, false], edges);
+
+            bluetooth.ReadyAddresses.Remove(first);
+            bluetooth.RaiseConnectionStatusChanged(false, "", first);
+            Assert.Equal([false, true, false], edges);
+
+            vm.HandleDeviceButton(second, RemoteButton.Left, false);
+            Assert.Equal([false, true, false, true], edges);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003, ButtonAction.ContextMenu)]
+    [InlineData(RemoteModelType.XiaomiRC003, ButtonAction.TaskView)]
+    [InlineData(RemoteModelType.T1Remote, ButtonAction.TaskView)]
+    public void NativeMenuDoesNotAlsoExecuteAnAppMapping(RemoteModelType model, ButtonAction action)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"native-menu-{Guid.NewGuid():N}.json");
+        var config = new ConfigService(path);
+        const ulong address = 0x112233445566;
+        config.Current.Devices.Add(new RemoteDevice
+        {
+            Id = "remote",
+            BluetoothAddress = address,
+            ModelType = model,
+            Mappings = [new ButtonMapping
+            {
+                Button = RemoteButton.Menu,
+                SingleClick = new ConfiguredButtonAction { Action = action }
+            }]
+        });
+        using var bluetooth = new TestBluetoothManager();
+        bluetooth.ReadyAddresses.Add(address);
+        var executed = new List<ConfiguredButtonAction>();
+        using var vm = new MainViewModel(config, bluetooth, executed.Add);
+
+        vm.HandleDeviceButton(address, RemoteButton.Menu, true, MainViewModel.InputSource.Etw);
+        vm.HandleDeviceButton(address, RemoteButton.Menu, true, MainViewModel.InputSource.RawInput);
+        vm.HandleDeviceButton(address, RemoteButton.Menu, false, MainViewModel.InputSource.RawInput);
+        vm.HandleDeviceButton(address, RemoteButton.Menu, false, MainViewModel.InputSource.Etw);
+
+        Assert.Empty(executed);
     }
 
     [Fact]
@@ -900,6 +984,38 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void OrdinaryButtonCapture_TracksMissingCodesAndDecodedInputPerConnection()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"button-capture-{Guid.NewGuid():N}.json");
+        var config = new ConfigService(path);
+        var first = new RemoteDevice { Id = "A", BluetoothAddress = 0x111111111111 };
+        var second = new RemoteDevice { Id = "B", BluetoothAddress = 0x222222222222 };
+        config.Current.Devices.AddRange([first, second]);
+        using var bluetooth = new TestBluetoothManager { IsConnected = true };
+        bluetooth.ReadyAddresses.UnionWith([first.BluetoothAddress, second.BluetoothAddress]);
+        using var vm = new MainViewModel(config, bluetooth, _ => { });
+
+        vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
+        Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, first.OrdinaryButtonCapture);
+        Assert.Contains("未提供键码", first.OrdinaryButtonCaptureSummary);
+        Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, second.OrdinaryButtonCapture);
+
+        vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+        Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, first.OrdinaryButtonCapture);
+        vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+        vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
+        Assert.Equal(OrdinaryButtonCaptureStatus.Decoded, first.OrdinaryButtonCapture);
+        Assert.Contains("已识别普通按键", first.OrdinaryButtonCaptureSummary);
+
+        vm.OnChromecastTruncatedPacketDetected(second.BluetoothAddress);
+        bluetooth.ReadyAddresses.Remove(first.BluetoothAddress);
+        bluetooth.RaiseConnectionStatusChanged(false, first.Name, first.BluetoothAddress);
+        vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
+        Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, first.OrdinaryButtonCapture);
+        Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, second.OrdinaryButtonCapture);
+    }
+
+    [Fact]
     public void VoiceButtonPressed_WithDeviceAddress_ReachesOnboardingWithoutActiveVoiceStream()
     {
         string path = Path.Combine(Path.GetTempPath(), $"voice-btn-onb-{Guid.NewGuid():N}.json");
@@ -925,8 +1041,8 @@ public class MainViewModelTests
 
             bt.RaiseVoiceButtonPressed(remoteB);
 
-            Assert.True(onboarding.HasButtonTested);
-            Assert.Contains("语音键", onboarding.LastPressedButtonName);
+            Assert.False(onboarding.HasButtonTested);
+            Assert.Contains("已识别语音键", onboarding.LastPressedButtonName);
         }
         finally
         {
@@ -1681,11 +1797,15 @@ public class MainViewModelTests
             Assert.Equal(0, overlayClosed);
             Assert.Empty(inserter.InsertedTexts);
 
-            // Extra non-keyboard button (Menu) inserts normally and closes overlay
             vm.HandleDeviceButton(addr, RemoteButton.Menu, true);
             vm.HandleDeviceButton(addr, RemoteButton.Menu, false);
+            Assert.Equal(0, overlayClosed);
+            Assert.Empty(inserter.InsertedTexts);
+
+            vm.HandleDeviceButton(addr, RemoteButton.Home, true);
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false);
             Assert.Equal(1, overlayClosed);
-            Assert.Equal(["总结一下"], inserter.InsertedTexts);
+            Assert.Single(inserter.InsertedTexts);
         }
         finally
         {
@@ -2142,77 +2262,6 @@ public class MainViewModelTests
         finally
         {
             if (File.Exists(path)) File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public void ShouldSuppressAppsKey_TracksRemappedMenuActionOverlayAndPreviewState()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"apps-suppress-{Guid.NewGuid():N}.json");
-        try
-        {
-            var config = new ConfigService(path);
-            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true };
-            const ulong addr = 0xC05D39F86E0C;
-            bt.ReadyAddresses.Add(addr);
-            var dev = new RemoteDevice
-            {
-                Id = "mi",
-                BluetoothAddress = addr,
-                Name = "MI RC",
-                ModelType = RemoteModelType.XiaomiRC003,
-                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.XiaomiRC003)
-            };
-            config.Current.Devices.Add(dev);
-
-            bool etwRunning = true;
-            var inserter = new FakeCommonPhraseInserter();
-            using var vm = new MainViewModel(config, bt)
-            {
-                CommonPhraseInserterForTest = inserter,
-                IsEtwCaptureRunningForTest = () => etwRunning
-            };
-
-            // Default Menu -> ContextMenu does not suppress VK_APPS even when ETW is bound
-            vm.SimulateEtwSourceBoundForTest(addr);
-            Assert.False(vm.ShouldSuppressAppsKey());
-
-            // Opening Common Phrase overlay on Xiaomi claims Menu, so VK_APPS is suppressed
-            vm.ToggleCommonPhraseOverlay(addr);
-            Assert.True(vm.ShouldSuppressAppsKey());
-            vm.CloseCommonPhraseOverlay();
-            Assert.False(vm.ShouldSuppressAppsKey());
-
-            // Remapping Menu to OpenCommonPhrases enables VK_APPS suppression while ETW is running & bound
-            var menuMapping = dev.Mappings.Single(m => m.Button == RemoteButton.Menu);
-            menuMapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.OpenCommonPhrases };
-            Assert.True(vm.ShouldSuppressAppsKey());
-
-            // Without ETW running, VK_APPS must not be suppressed so Raw Input keeps working
-            etwRunning = false;
-            Assert.False(vm.ShouldSuppressAppsKey());
-            etwRunning = true;
-            Assert.True(vm.ShouldSuppressAppsKey());
-
-            // Mapping page preview or modal shortcut picker temporarily allows VK_APPS through
-            vm.Navigate("Mapping");
-            vm.IsMainWindowActive = true;
-            Assert.False(vm.ShouldSuppressAppsKey());
-            vm.IsMainWindowActive = false;
-            vm.IsModalConfirmationOpen = true;
-            Assert.False(vm.ShouldSuppressAppsKey());
-            vm.IsModalConfirmationOpen = false;
-            Assert.True(vm.ShouldSuppressAppsKey());
-
-            // Disconnecting disables VK_APPS suppression.
-            bt.IsConnected = false;
-            Assert.False(vm.ShouldSuppressAppsKey());
-        }
-        finally
-        {
-            if (File.Exists(path)) File.Delete(path);
-            string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
-            if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
         }
     }
 

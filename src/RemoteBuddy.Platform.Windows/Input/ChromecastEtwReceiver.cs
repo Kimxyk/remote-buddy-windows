@@ -270,8 +270,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
             SetSources(sources);
 
             // Ensure BthPort registry parameters are configured
-            bool registryConfigured = BthPortRegistryHelper.TryConfigure();
-            AppLogger.Info($"BthPort ETW registry check: configured={registryConfigured}, writtenInThisProcess={BthPortRegistryHelper.JustConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
+            bool registryConfigured = BthPortRegistryHelper.IsConfigured();
+            AppLogger.Info($"BthPort ETW registry check (read-only): configured={registryConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
 
             // A trace can outlive its process. Reuse the name so the next instance can reclaim it.
             using var process = Process.GetCurrentProcess();
@@ -1296,8 +1296,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
             }
 
             // The RC003 sends an eight-byte keyboard report without a report ID.
-            // Standard keys arrive through Raw Input, while dropped usages (and Menu when VK_APPS is suppressed)
-            // are recovered from this report.
+            // This report supplements Raw Input for usages Windows drops. Menu is
+            // also decoded for input diagnostics and Windows handles its native VK_APPS.
             if (attribute == XiaomiKeyboardAttribute && report.Length == 8)
             {
                 if (report[0] != 0 || report[1] != 0) return false;

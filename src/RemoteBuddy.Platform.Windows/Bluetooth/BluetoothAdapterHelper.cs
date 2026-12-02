@@ -5,14 +5,13 @@ using System.Diagnostics;
 using System.Security.Principal;
 using Microsoft.Win32;
 using RemoteBuddy.Core.Diagnostics;
-using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.Platform.Windows.Bluetooth;
 
 /// <summary>
 /// Helper to detect, verify permissions, and restart the Windows Bluetooth hardware adapter (PnP device).
-/// Restarting the adapter forces the kernel driver (bthport.sys) to reload its parameters,
-/// allowing EtwLogSensitiveData=1 to take effect without rebooting Windows.
+/// Restarting the adapter reloads the kernel driver's existing settings.
+/// Bluetooth capture configuration is inspected separately through a read-only check.
 /// </summary>
 public static class BluetoothAdapterHelper
 {
@@ -44,6 +43,8 @@ public static class BluetoothAdapterHelper
         }
     }
 
+    public const string ElevationRelaunchArgument = "--elevation-relaunch";
+
     public static bool RestartAppAsAdministrator()
     {
         try
@@ -54,6 +55,7 @@ public static class BluetoothAdapterHelper
             var psi = new ProcessStartInfo
             {
                 FileName = exePath,
+                Arguments = ElevationRelaunchArgument,
                 UseShellExecute = true,
                 Verb = "runas"
             };
@@ -167,9 +169,6 @@ public static class BluetoothAdapterHelper
         {
             return await CustomRestartHandler();
         }
-
-        // Ensure BthPort registry parameters are configured first
-        BthPortRegistryHelper.TryConfigure();
 
         var adapterIds = GetBluetoothAdapterInstanceIds();
         if (adapterIds.Count == 0)

@@ -84,6 +84,9 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public BluetoothSessionState SessionState => _voice.Owner?.SessionState ?? BluetoothSessionState.Idle;
     public ulong VoiceDeviceAddress => _voice.Owner is { } owner
         ? _remotes.FirstOrDefault(pair => pair.Value.Remote == owner).Key : 0;
+    public Action? CaptureVoiceAudioRelease(ulong address) =>
+        _voice.Owner?.CaptureVoiceAudioRelease(address);
+
     public IReadOnlyCollection<ulong> ConnectedDeviceAddresses => _remotes
         .Where(pair => pair.Value.Remote is { IsReady: true, IsConnected: true })
         .Select(pair => pair.Key)
@@ -99,12 +102,16 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public RemoteDeviceInformation? GetDeviceInformation(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ConnectedDeviceInformation;
     public void SetDeviceVoiceSettings(RemoteDevice device)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        _voiceSettings[device.BluetoothAddress] = (device.Gain, device.VoiceButtonMode);
-        if (_remotes.TryGetValue(device.BluetoothAddress, out var existing))
+        if (device.BluetoothAddress == 0 || Volatile.Read(ref _disposed) != 0) return;
+        lock (_remotesLock)
         {
-            existing.Remote.CurrentGain = device.Gain;
-            existing.Remote.VoiceButtonMode = device.VoiceButtonMode;
+            if (Volatile.Read(ref _disposed) != 0) return;
+            _voiceSettings[device.BluetoothAddress] = (device.Gain, device.VoiceButtonMode);
+            if (_remotes.TryGetValue(device.BluetoothAddress, out var existing))
+            {
+                existing.Remote.CurrentGain = device.Gain;
+                existing.Remote.VoiceButtonMode = device.VoiceButtonMode;
+            }
         }
     }
 

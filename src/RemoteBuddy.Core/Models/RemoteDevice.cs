@@ -23,6 +23,13 @@ public enum G9N9NVoiceButtonMode
     SmartToggle = 1
 }
 
+public enum OrdinaryButtonCaptureStatus
+{
+    Unverified,
+    MissingKeyCode,
+    Decoded
+}
+
 public partial class RemoteDevice : ObservableObject
 {
     [ObservableProperty]
@@ -86,6 +93,19 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     private string _hidCaptureStatus = "待匹配";
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private OrdinaryButtonCaptureStatus _ordinaryButtonCapture;
+
+    [JsonIgnore]
+    public string OrdinaryButtonCaptureSummary => OrdinaryButtonCapture switch
+    {
+        OrdinaryButtonCaptureStatus.Decoded => "本次连接已识别普通按键",
+        OrdinaryButtonCaptureStatus.MissingKeyCode => "检测到按键活动，Windows 未提供键码",
+        _ => "尚未验证"
+    };
 
     [JsonIgnore]
     public bool HasHidInfo => !string.IsNullOrEmpty(HidDevicePath);
@@ -237,7 +257,7 @@ public partial class RemoteDevice : ObservableObject
 
     public static bool IsNativeKeyboardPassthroughButton(RemoteModelType type, RemoteButton button) =>
         HasNativeKeyboardNavigation(type) &&
-        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok;
+        button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right or RemoteButton.Ok or RemoteButton.Menu;
 
     public static ConfiguredButtonAction GetDefaultAction(
         RemoteModelType type,
@@ -272,11 +292,10 @@ public partial class RemoteDevice : ObservableObject
 
         if (type == RemoteModelType.T1Remote)
         {
-            // T1 front-panel 7 customizable buttons (OK/arrows and rear QWERTY keyboard stay native).
+            // T1 front-panel 6 customizable buttons (Menu/OK/arrows and rear keyboard stay native).
             Add(RemoteButton.Power, ButtonAction.DeleteBackward);
             Add(RemoteButton.Back, ButtonAction.Escape);
             Add(RemoteButton.Home, ButtonAction.TaskView);
-            Add(RemoteButton.Menu, ButtonAction.ContextMenu);
             Add(RemoteButton.VolumeUp, ButtonAction.VolumeUp);
             Add(RemoteButton.VolumeDown, ButtonAction.VolumeDown);
             Add(RemoteButton.Mute, ButtonAction.VolumeMute);
@@ -322,7 +341,6 @@ public partial class RemoteDevice : ObservableObject
         Add(RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         Add(RemoteButton.Home, ButtonAction.TaskView);
         Add(RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        Add(RemoteButton.Menu, ButtonAction.ContextMenu);
         Add(RemoteButton.LiveTv, ButtonAction.PlayPause);
         return list;
     }

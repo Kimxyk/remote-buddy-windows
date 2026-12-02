@@ -60,7 +60,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，用 USB
 1. **下载并完整解压**：前往 [官网下载页](https://remote.zfdang.com/downloads/index.html#platform-windows) 或 [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) 下载 `Remote_Buddy_Windows_*_x64.zip`（自包含单文件绿色版，基于 .NET 10 LTS 发布，无需另装运行库），将其**完整解压**到固定目录（例如 `D:\Tools\RemoteBuddy`）。
 2. **以管理员身份运行**：右键点击 `RemoteBuddy.App.exe` 选择**「以管理员身份运行」**（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
    > 💡 **为什么推荐管理员权限**：
-   > - 通过 **BthPort ETW** 内核事件完整捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键；
+   > - Windows 提供完整的 **BthPort ETW** 事件时，可补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。应用只读取蓝牙诊断设置。系统省略事件载荷时，补充捕获可能不可用。
    > - 通过已签名的 USB/IP 虚拟键盘统一发送全部语音工具快捷键（绕开 `LLKHF_INJECTED` 过滤，适配豆包、微信、Chatterfly 等工具）；
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
@@ -168,7 +168,7 @@ Windows 版已移除按键映射总开关。连接遥控器后，当前映射始
 
 ## 从源码构建与测试
 
-开发环境需要 **Windows 10 / 11** 与 **.NET 10 SDK**（构建 `RemoteBuddy.Platform.Windows` 时会通过 MSBuild 自动下载并校验 `HIDMaestro-v2.3.0.zip`）：
+开发环境需要 **Windows 10 / 11** 与 `global.json` 指定的 **.NET 10 SDK 10.0.404**（构建 `RemoteBuddy.Platform.Windows` 时会通过 MSBuild 自动下载并校验 `HIDMaestro-v2.3.0.zip`）：
 
 ```powershell
 # 还原、编译并运行全部单元测试
@@ -179,7 +179,9 @@ dotnet test RemoteBuddy.sln -c Release
 .\scripts\test.ps1
 ```
 
-发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。
+更新检查会比较官网清单和 Windows 仓库的公开 Release，以较新的版本为准。发布后，Windows 工作流通过 `windows-release-published` 通知官网仓库刷新镜像。维护者可在 Windows 仓库的 Actions secrets 中设置 `WINDOWS_WEBSITE_DISPATCH_TOKEN`，使用限定到 `zfdang/remote-buddy` 且具有 Contents 写权限的凭据。未配置时，工作流会记录警告，应用仍可通过 GitHub 检查更新。
+
+发布包通过 GitHub Actions 工作流使用 `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true` 生成免安装 `.zip` 压缩包（附带 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`）。同一 Release 的 `_source.zip` 包含应用、HIDMaestro SDK、usbip-win2 驱动及其固定 vcpkg 子模块的对应源码。包内清单记录对应提交、源码与二进制包的 SHA-256。发布工作流固定 .NET SDK 补丁版本，解压最终 ZIP 并验证 EXE 可启动和退出。同一标签只接受提交及附件摘要均一致的重跑。Windows 10 验收可在支持的实体机或虚拟机上运行 `scripts/Test-WindowsReleasePackage.ps1 -Package <ZIP> -ExtractTo <新目录>`。
 
 ---
 

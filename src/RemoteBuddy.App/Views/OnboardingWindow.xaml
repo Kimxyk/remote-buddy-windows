@@ -102,10 +102,12 @@
             <!-- Step 4: Button Test -->
             <StackPanel x:Name="Step4Panel" Visibility="Collapsed">
                 <TextBlock Text="遥控器按键响应测试" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,10"/>
-                <TextBlock Text="请按方向键或 OK，查看普通按键是否响应。仅识别到语音键时，也可以继续测试麦克风。" TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,16"/>
+                <TextBlock Text="请按方向键或 OK。也可以跳过普通按键测试，继续设置语音。" TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,16"/>
                 <Border Background="{StaticResource CardBackgroundBrush}" Padding="20" CornerRadius="6" HorizontalAlignment="Left" MinWidth="300">
                     <TextBlock Text="{Binding LastPressedButtonName}" FontSize="18" FontWeight="Bold" Foreground="#00CC66" HorizontalAlignment="Center"/>
                 </Border>
+                <Button Content="跳过普通按键测试" Command="{Binding SkipOrdinaryButtonTestCommand}"
+                        HorizontalAlignment="Left" Margin="0,10,0,0"/>
                 <Border Visibility="{Binding TruncationWarningVisibility}" Background="#2B1D00" BorderBrush="#FF9900" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,12,0,0">
                     <Grid>
                         <Grid.RowDefinitions>

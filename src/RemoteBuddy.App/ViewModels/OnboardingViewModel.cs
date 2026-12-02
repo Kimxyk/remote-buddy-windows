@@ -132,6 +132,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     };
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     private int _currentStep = 1;
 
     [ObservableProperty]
@@ -183,6 +184,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private RemoteDevice? _selectedDevice;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     private bool _isDeviceConnected = false;
 
     [ObservableProperty]
@@ -192,6 +194,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private string _lastPressedButtonName = "尚未检测到按键";
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     private bool _hasButtonTested = false;
 
     [ObservableProperty]
@@ -216,11 +219,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public void NotifyTruncatedPacketDetected()
     {
         if (CurrentWizardStep != WizardStep.ButtonTest || !IsDeviceConnected ||
-            !IsTestingChromecast || TruncationWarningMessage.Length > 0) return;
+            !IsTestingChromecast || HasButtonTested || TruncationWarningMessage.Length > 0) return;
 
         LastPressedButtonName = "检测到普通按键活动";
-        HasButtonTested = true;
-        ValidationError = string.Empty;
         TruncationWarningMessage = "已确认选中的遥控器发来了普通按键报文。Windows 未提供键码，暂时无法显示键名或执行该键的映射。如果刚启用蓝牙详细日志，请重启 Windows，重新连接遥控器后再测试。";
         OnPropertyChanged(nameof(TruncationWarningVisibility));
     }
@@ -428,6 +429,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     private bool _hasVoiceTranscriptionSessionOccurred = false;
     private bool _hasTranscriptionTextChangedThisRound = false;
+    private bool _verificationTrialActive;
     private bool _loggedVerificationAudio;
     private bool _verificationAudioReceived;
     private bool _verificationSessionHadAudio;
@@ -583,7 +585,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 {
                     HasAudioTested = true;
                 }
-                if (CurrentWizardStep == WizardStep.TranscriptionVerify && level > 0.05f && !_loggedVerificationAudio)
+                if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive && level > 0.05f && !_loggedVerificationAudio)
                 {
                     _loggedVerificationAudio = true;
                     _verificationAudioReceived = true;
@@ -593,7 +595,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
             if (App.Current?.Dispatcher != null && !App.Current.Dispatcher.CheckAccess())
             {
-                App.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, Update);
+                App.Current.Dispatcher.BeginInvoke(Update);
             }
             else
             {
@@ -608,7 +610,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             {
                 LiveAudioLevel = 0f;
                 _loggedVerificationAudio = false;
-                if (CurrentWizardStep == WizardStep.TranscriptionVerify &&
+                if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive &&
                     string.IsNullOrEmpty(_lastShortcutDispatchError))
                 {
                     _hasVoiceTranscriptionSessionOccurred = true;
@@ -616,6 +618,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     _verificationSessionHadShortcut = _verificationShortcutSent;
                     AppLogger.Info($"Transcription verification voice session ended: addr=0x{addr:X12}", "OnboardingViewModel");
                 }
+                _verificationTrialActive = false;
                 _verificationAudioReceived = false;
                 _verificationShortcutSent = false;
             }
@@ -638,6 +641,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 if (CurrentWizardStep == WizardStep.ButtonTest)
                 {
                     NotifyButtonPressed(RemoteButton.Voice);
+                }
+                else if (CurrentWizardStep == WizardStep.TranscriptionVerify)
+                {
+                    _verificationTrialActive = true;
+                    _hasVoiceTranscriptionSessionOccurred = false;
                 }
             }
 
@@ -806,11 +814,15 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (CurrentWizardStep != WizardStep.ButtonTest || button == RemoteButton.None) return;
         if (IsTestingChromecast && !IsDeviceConnected) return;
 
+        if (button == RemoteButton.Voice)
+        {
+            if (!HasButtonTested) LastPressedButtonName = "已识别语音键，等待普通按键";
+            return;
+        }
+
         LastPressedButtonName = $"已按下: {GetButtonFriendlyName(button)}";
         HasButtonTested = true;
         ValidationError = string.Empty;
-
-        if (IsTestingChromecast && button == RemoteButton.Voice) return;
 
         TruncationWarningMessage = string.Empty;
         RestartBluetoothStatusText = string.Empty;
@@ -868,6 +880,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             _hasTranscriptionTextChangedThisRound = false;
             _loggedVerificationAudio = false;
             _verificationAudioReceived = false;
+            _verificationTrialActive = false;
             _verificationSessionHadAudio = false;
             _verificationShortcutSent = false;
             _verificationSessionHadShortcut = false;
@@ -914,18 +927,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    public bool SaveToolConfig()
-    {
-        if (!ValidateToolConfig()) return false;
-        _config.Update(cfg =>
-        {
-            cfg.InputTool.Tool = SelectedTool;
-            cfg.InputTool.TriggerMode = TriggerMode;
-            cfg.InputTool.Shortcut = ShortcutText;
-        });
-        return true;
-    }
-
     public string NextButtonText => CurrentStep == TotalSteps ? "完成" : "下一步";
     public bool CanGoPrevious => CurrentStep > 1;
 
@@ -968,7 +969,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             case WizardStep.ButtonTest:
                 if (!HasButtonTested)
                 {
-                    ValidationError = "请在遥控器上按一个方向键、OK 或语音键，确认收到响应。";
+                    ValidationError = "请按方向键或 OK，或选择跳过普通按键测试。";
                     return;
                 }
                 break;
@@ -998,7 +999,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     return;
                 }
                 bool external = CanConfirmExternalTranscription && ConfirmExternalTranscription;
-                if (external && (!_verificationSessionHadShortcut || !_verificationSessionHadAudio))
+                if (!_verificationSessionHadShortcut || !_verificationSessionHadAudio)
                 {
                     ValidationError = "请用遥控器完成一次语音测试，确认快捷键已发送且收到遥控器音频。";
                     return;
@@ -1019,6 +1020,23 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 break;
         }
 
+        AdvanceStep();
+    }
+
+    private bool CanSkipOrdinaryButtonTest() =>
+        CurrentWizardStep == WizardStep.ButtonTest && IsDeviceConnected && !HasButtonTested;
+
+    [RelayCommand(CanExecute = nameof(CanSkipOrdinaryButtonTest))]
+    private void SkipOrdinaryButtonTest()
+    {
+        if (!CanSkipOrdinaryButtonTest()) return;
+        AppLogger.Info("Ordinary button verification skipped by user", "OnboardingViewModel");
+        ValidationError = string.Empty;
+        AdvanceStep();
+    }
+
+    private void AdvanceStep()
+    {
         if (CurrentStep < TotalSteps)
         {
             AppLogger.Info($"Wizard progressing from Step {CurrentStep} to {CurrentStep + 1} ({CurrentWizardStep})", "OnboardingViewModel");
@@ -1037,7 +1055,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (!CanSkipSetup) return;
         if (CurrentWizardStep is WizardStep.AudioTest or WizardStep.TranscriptionVerify)
             _ = _bt.StopVoiceSessionAsync();
-        _config.Update(cfg => cfg.HasSkippedOnboarding = true);
+        if (!_config.TrySaveOnboarding(null, null, completed: false, out _))
+        {
+            ValidationError = "无法保存设置，请检查配置目录后重试。";
+            return;
+        }
         AppLogger.Info($"First-time setup skipped at {CurrentWizardStep}", "OnboardingViewModel");
         RequestClose?.Invoke();
     }
@@ -1075,12 +1097,6 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 ValidationError = "遥控器未连接，无法完成设置。";
                 return;
             }
-            if (!SaveToolConfig()) return;
-            _config.Update(cfg =>
-            {
-                cfg.HasCompletedOnboarding = true;
-                cfg.HasSkippedOnboarding = false;
-            }, save: SelectedDevice == null);
         }
         else if (Mode == WizardMode.DeviceOnly)
         {
@@ -1090,9 +1106,16 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 return;
             }
         }
-        else if (Mode == WizardMode.Integration)
+        InputToolConfig? tool = null;
+        if (Mode is WizardMode.Full or WizardMode.Integration)
         {
-            if (!SaveToolConfig()) return;
+            if (!ValidateToolConfig()) return;
+            tool = new InputToolConfig
+            {
+                Tool = SelectedTool,
+                TriggerMode = TriggerMode,
+                Shortcut = ShortcutText
+            };
         }
 
         if (SelectedDevice != null)
@@ -1109,14 +1132,14 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     SelectedDevice.HidCaptureStatus = "已就绪 (RawInput & Direct Stream)";
                 }
             }
+        }
 
-            SelectedDevice = _config.UpsertDevice(SelectedDevice, select: true, save: true);
-            AppLogger.Info($"Wizard completed: device '{SelectedDevice.Name}' (0x{SelectedDevice.BluetoothAddress:X12}) added to configuration", "OnboardingViewModel");
-        }
-        else if (Mode != WizardMode.Full)
+        if (!_config.TrySaveOnboarding(tool, SelectedDevice, Mode == WizardMode.Full ? true : null, out var savedDevice))
         {
-            _config.Save();
+            ValidationError = "无法保存设置，请检查配置目录后重试。";
+            return;
         }
+        SelectedDevice = savedDevice;
         IsCompleted = true;
         AppLogger.Info($"Wizard completed (Mode={Mode}) and configuration saved", "OnboardingViewModel");
         RequestClose?.Invoke();

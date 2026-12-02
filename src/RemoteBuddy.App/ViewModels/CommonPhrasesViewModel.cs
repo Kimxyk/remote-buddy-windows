@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.Core.Config;
@@ -296,11 +297,45 @@ public partial class CommonPhrasesViewModel : ObservableObject
         }
     }
 
-    public string ExportJson()
+    public async Task ImportFileAsync(string path)
     {
-        string json = _store.ExportJson();
-        SetStatus("已导出常用语备份。", isError: false);
-        return json;
+        try
+        {
+            string? json = await Task.Run(() =>
+            {
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                long length = file.Length;
+                if (length > CommonPhraseStore.MaximumImportBytes) return null;
+
+                var content = new byte[(int)length];
+                file.ReadExactly(content);
+                using var reader = new StreamReader(new MemoryStream(content));
+                return reader.ReadToEnd();
+            });
+
+            if (json == null)
+                SetStatus("无法导入。常用语备份不能超过 4 MB。", isError: true);
+            else
+                TryImportJson(json);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("无法读取常用语备份文件。", isError: true);
+        }
+    }
+
+    public async Task ExportFileAsync(string path)
+    {
+        try
+        {
+            string json = _store.ExportJson();
+            await Task.Run(() => File.WriteAllText(path, json));
+            SetStatus("已导出常用语备份。", isError: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("无法写入常用语备份文件。请检查目标位置和写入权限。", isError: true);
+        }
     }
 
     [RelayCommand]

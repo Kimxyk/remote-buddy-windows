@@ -277,6 +277,10 @@
                                             <TextBlock Text="{Binding HardwareInformation.AudioFrameSize, TargetNullValue=未读取, FallbackValue=未读取}" Style="{StaticResource DetailValue}"/>
                                         </StackPanel>
                                     </UniformGrid>
+                                    <DockPanel Margin="0,4,0,0">
+                                        <TextBlock Text="普通按键" Margin="0,0,8,0" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}"/>
+                                        <TextBlock Text="{Binding OrdinaryButtonCaptureSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource PrimaryTextBrush}"/>
+                                    </DockPanel>
                                 </StackPanel>
                             </Grid>
                         </Border>

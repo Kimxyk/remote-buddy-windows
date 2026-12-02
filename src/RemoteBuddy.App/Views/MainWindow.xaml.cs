@@ -478,9 +478,12 @@ public partial class MainWindow : Window
     private void OnRequestToggleCommonPhraseOverlay(Core.Models.RemoteModelType? model, Core.Config.CommonPhraseStore store)
     {
         if (DataContext is not MainViewModel vm) return;
-        nint targetHwnd = vm.CommonPhraseTargetWindowHandle;
-        Dispatcher.BeginInvoke(() =>
+        long request = Interlocked.Increment(ref _commonPhraseOverlayRequest);
+        void ShowOverlay()
         {
+            if (request != Volatile.Read(ref _commonPhraseOverlayRequest) || DataContext != vm) return;
+            nint targetHwnd = vm.CommonPhraseTargetWindowHandle;
+            if (targetHwnd == 0) return;
             if (_commonPhraseOverlayWindow == null)
             {
                 _commonPhraseOverlayWindow = new CommonPhraseOverlayWindow(
@@ -495,22 +498,27 @@ public partial class MainWindow : Window
                 _commonPhraseOverlayWindow.BindContent(model, store, targetHwnd);
             }
             _commonPhraseOverlayWindow.Show();
-        });
+        }
+
+        if (Dispatcher.CheckAccess()) ShowOverlay();
+        else Dispatcher.BeginInvoke(ShowOverlay);
     }
+
+    private long _commonPhraseOverlayRequest;
 
     private void OnRequestCloseCommonPhraseOverlay()
     {
-        if (_commonPhraseOverlayWindow == null) return;
-        var win = _commonPhraseOverlayWindow;
-        _commonPhraseOverlayWindow = null;
-        if (Dispatcher.CheckAccess())
+        long request = Interlocked.Increment(ref _commonPhraseOverlayRequest);
+        void CloseOverlay()
         {
-            win.Close();
+            if (request != Volatile.Read(ref _commonPhraseOverlayRequest)) return;
+            var window = _commonPhraseOverlayWindow;
+            _commonPhraseOverlayWindow = null;
+            window?.Close();
         }
-        else
-        {
-            Dispatcher.BeginInvoke(win.Close);
-        }
+
+        if (Dispatcher.CheckAccess()) CloseOverlay();
+        else Dispatcher.BeginInvoke(CloseOverlay);
     }
 
     private void OnWindowActivatedChanged(object? sender, EventArgs e)

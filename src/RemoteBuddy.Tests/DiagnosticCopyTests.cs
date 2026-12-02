@@ -79,13 +79,30 @@ public class DiagnosticCopyTests : IDisposable
         public void Dispose() { }
     }
 
-    [Fact]
-    public void SanitizePath_ReplacesUserProfilePrefixCaseInsensitively()
+    [Theory]
+    [InlineData(@"App launch path='D:\Private Folder\Editor.exe', status=OK", "Private Folder")]
+    [InlineData(@"Worker failed at \\host\share\private.json", "private.json")]
+    [InlineData(@"HID\VID_18D1&PID_9450\AABBCCDDEEFF", "VID_18D1")]
+    [InlineData("device=0xAABBCCDDEEFF (AA:BB:CC:DD:EE:FF)", "AA")]
+    [InlineData("container=48727992-a52f-49fe-9b53-1ddc6197df2e", "48727992")]
+    [InlineData("Args: [--chromecast-worker random-pipe 100 eyJ0ZXN0IjoxfQ==]", "random-pipe")]
+    public void ExportedLogLine_RedactsLocalIdentifiers(string line, string sensitiveValue)
     {
-        string input = @"C:\Users\alice\AppData\Roaming\RemoteBuddy\logs\app.log";
-        string sanitized = WindowsDiagnosticSnapshot.SanitizePath(input, @"c:\users\Alice\");
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        Assert.DoesNotContain(sensitiveValue, snapshot.BuildClipboardText([line]));
+    }
 
-        Assert.Equal(@"%USERPROFILE%\AppData\Roaming\RemoteBuddy\logs\app.log", sanitized);
+    [Fact]
+    public void ExportedSummary_OnlyIncludesTheLogFileName()
+    {
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true,
+            @"D:\Private Logs\RemoteBuddy\app.log", null);
+
+        string summary = snapshot.BuildSummary();
+        Assert.Contains("Log File: app.log", summary);
+        Assert.DoesNotContain("Private Logs", summary);
     }
 
     [Fact]

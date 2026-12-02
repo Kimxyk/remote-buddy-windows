@@ -56,7 +56,7 @@ public partial class AboutViewModel
     }
 
     public bool HasAvailableRelease => AvailableRelease != null;
-    public string AvailableVersionText => AvailableRelease is { } release ? $"官网最新版本 {release.Tag}" : string.Empty;
+    public string AvailableVersionText => AvailableRelease is { } release ? $"{(release.FromGitHub ? "GitHub" : "官网")}最新版本 {release.Tag}" : string.Empty;
     public string AvailablePackageText => AvailableRelease?.PackageDescription ?? string.Empty;
 
     internal Task SetUpdatePageActiveAsync(bool active)
@@ -115,7 +115,7 @@ public partial class AboutViewModel
             }
             UpdateStatus = manual ? comparison switch
             {
-                < 0 => "当前版本高于官网已发布版本。",
+                < 0 => latest.FromGitHub ? "当前版本高于 GitHub 已发布版本。" : "当前版本高于官网已发布版本。",
                 0 => "已是最新版本。",
                 _ => string.Empty
             } : string.Empty;
@@ -140,6 +140,6 @@ public partial class AboutViewModel
     [RelayCommand]
     private void OpenUpdateDownload()
     {
-        if (HasAvailableRelease) OpenUrl(WindowsRelease.DownloadsUrl);
+        if (AvailableRelease is { } release) OpenUrl(release.DownloadPage);
     }
 }

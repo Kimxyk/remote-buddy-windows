@@ -40,6 +40,24 @@ public class AboutUpdateTests
     }
 
     [Fact]
+    public void OfficialGithubReleaseSupersedesAnOutdatedWebsiteManifest()
+    {
+        using var json = JsonDocument.Parse("""
+            {"tag_name":"v26-11-25.118","draft":false,"prerelease":false,"assets":[
+              {"name":"unrelated.zip","size":100},
+              {"name":"Remote_Buddy_Windows_v26-11-25.118_x64.zip","size":76539880}
+            ]}
+            """);
+        var github = WindowsRelease.ParseGitHubRelease(json.RootElement);
+
+        Assert.Same(github, WindowsRelease.NewestAvailable(Published, github));
+        Assert.Same(github, WindowsRelease.NewestAvailable(null, github));
+        Assert.Same(Published, WindowsRelease.NewestAvailable(Published, null));
+        Assert.Same(Published, WindowsRelease.NewestAvailable(Published, Published with { FromGitHub = true }));
+        Assert.Equal("https://github.com/zfdang/remote-buddy-windows/releases/tag/v26-11-25.118", github.DownloadPage);
+    }
+
+    [Fact]
     public async Task DisablingRemindersDiscardsAnInflightResultAndPersistsWhileManualChecksStillWork()
     {
         var path = Path.Combine(Path.GetTempPath(), $"remote-buddy-update-{Guid.NewGuid():N}.json");

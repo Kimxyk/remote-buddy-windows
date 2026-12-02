@@ -24,11 +24,19 @@ public partial class App : Application
 
     private void OnStartup(object sender, StartupEventArgs e)
     {
+        if (e.Args is ["--release-smoke-test"])
+        {
+            RunReleaseSmokeTest();
+            return;
+        }
+
+        bool isCaptureWorker = e.Args.FirstOrDefault() == "--chromecast-worker";
         bool noLogArg = e.Args.Any(a => string.Equals(a, "--no-log", StringComparison.OrdinalIgnoreCase));
-        bool loggingEnabled = !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
+        // Persist capture diagnostics only in the main process, which applies the live setting.
+        bool loggingEnabled = !isCaptureWorker && !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
         AppLogger.Initialize(isEnabled: loggingEnabled);
         AppLogger.Info($"=== Application Starting (PID: {Environment.ProcessId}, app_version={AboutViewModel.ResolveAppVersion()}) ===", "App");
-        AppLogger.Info($"OS: {Environment.OSVersion}, SystemUptimeSeconds: {Environment.TickCount64 / 1000}, .NET Runtime: {Environment.Version}, Args: [{string.Join(", ", e.Args)}]", "App");
+        AppLogger.Info($"OS: {Environment.OSVersion}, SystemUptimeSeconds: {Environment.TickCount64 / 1000}, .NET Runtime: {Environment.Version}", "App");
 
         if (TryRunChromecastWorker(e.Args))
         {
@@ -37,9 +45,11 @@ public partial class App : Application
         }
 
         var mutex = new Mutex(false, @"Local\RemoteBuddy.Windows.Main");
+        bool elevationRelaunch = Array.Exists(e.Args, arg =>
+            string.Equals(arg, BluetoothAdapterHelper.ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase));
         try
         {
-            if (!mutex.WaitOne(0))
+            if (!mutex.WaitOne(elevationRelaunch ? TimeSpan.FromSeconds(15) : TimeSpan.Zero))
             {
                 mutex.Dispose();
                 try
@@ -214,6 +224,20 @@ public partial class App : Application
     {
         try { NativeInputSender.ReleaseAllHeldSyntheticKeys(); } catch { }
         try { _mainViewModel?.ReleaseVoiceKeysOnCrash(); } catch { }
+    }
+
+    private void RunReleaseSmokeTest()
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        // Load the packaged WPF resources and lay out the main window without starting
+        // the tray, Bluetooth, or the user's singleton instance.
+        var window = new MainWindow();
+        window.ApplyTemplate();
+        var size = new Size(1200, 800);
+        window.Measure(size);
+        window.Arrange(new Rect(size));
+        window.Close();
+        Shutdown(0);
     }
 
     protected override void OnExit(ExitEventArgs e)

@@ -25,7 +25,7 @@
 | 音量减按下 | `00 00 81 00 00 00 00 00` |
 | 松开 | `00 00 00 00 00 00 00 00` |
 
-返回、音量加、音量减的报告到达了 BthPort，但本机没有交付对应的 Raw Input 按键。当前实现在 `0x0064` 上同时解码 `F1`、`80`、`81` 与菜单 `65`（当菜单被重映射或处于常用语浮窗期间，低级钩子抑制 `VK_APPS` 会一并屏蔽系统的 Raw Input 交付，此时由 ETW 接管菜单键），确认等标准键仍走 Raw Input，避免一次物理按压触发两次。其他已支持的小米报告格式仍独立解析。
+返回、音量加、音量减的报告到达了 BthPort，但本机没有交付对应的 Raw Input 按键。应用从 `0x0064` 解码 `F1`、`80`、`81`，并将菜单 `65` 用于按键诊断。Windows 负责处理原生 `VK_APPS`，按下遥控器菜单键时只打开系统上下文菜单。
 
 在本机逐键验证了返回、音量加、音量减的按下和松开。这里只验证了输入是否交付给映射层；具体执行的动作取决于用户为该键配置的映射。
 
@@ -35,6 +35,6 @@
 
 ## 默认映射
 
-方向和确认对应方向键及 `Enter`，主页为 `Win+Tab`，返回为 `Esc`，电源为 `Backspace`，音量键发送系统音量命令，TV 默认为媒体播放／暂停。菜单键默认动作类型为文本短语，需填写文本后才发送。方向、确认、音量加减和电源默认长按连发，菜单、TV、主页和返回默认不连发。用户保存的映射可以不同。
+方向、确认和菜单保留 Windows 原生输入。其余按键默认映射为主页 `Win+Tab`、返回 `Esc`、电源 `Backspace`、音量控制及电视键媒体播放／暂停。音量增减和电源默认长按连发。
 
 参见 [Windows 遥控器输入实现](windows-remote-input.md)。实现见 [Raw Input 接收器](../src/RemoteBuddy.Platform.Windows/Input/RawInputReceiver.cs)、[ETW 接收器](../src/RemoteBuddy.Platform.Windows/Input/ChromecastEtwReceiver.cs)和[映射默认值](../src/RemoteBuddy.Core/Models/RemoteDevice.cs)。

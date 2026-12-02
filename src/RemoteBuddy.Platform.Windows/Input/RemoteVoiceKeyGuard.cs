@@ -24,10 +24,8 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
     private ushort[] _requiredModifierVks = [];
     private int _allowedUsbF5Downs;
     private int _allowedUsbF5Ups;
-    private bool _appsKeyDownSuppressed;
 
     internal Func<ushort, bool> IsKeyDownForTest { get; set; } = NativeInputSender.IsKeyPhysicallyDown;
-    public Func<bool>? ShouldSuppressAppsKey { get; set; }
 
     public void BeginShortcutHold(string shortcut)
     {
@@ -119,7 +117,6 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
     public void Clear()
     {
         _armed = false;
-        _appsKeyDownSuppressed = false;
         EndShortcutHold();
     }
 
@@ -182,27 +179,6 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
                         }
                     }
                 }
-                else if (vkCode == NativeInputSender.VK_APPS)
-                {
-                    uint flags = (uint)Marshal.ReadInt32(data, 8);
-                    if ((flags & 0x10) == 0)
-                    {
-                        bool isKeyUp = message.ToInt64() is 0x101 or 0x105;
-                        if (isKeyUp)
-                        {
-                            if (_appsKeyDownSuppressed)
-                            {
-                                _appsKeyDownSuppressed = false;
-                                return (IntPtr)1;
-                            }
-                        }
-                        else if (ShouldSuppressAppsKey?.Invoke() == true)
-                        {
-                            _appsKeyDownSuppressed = true;
-                            return (IntPtr)1;
-                        }
-                    }
-                }
             }
         }
         catch { }
@@ -225,7 +201,6 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
     {
         EndShortcutHold();
         _armed = false;
-        _appsKeyDownSuppressed = false;
         if (_hook != IntPtr.Zero)
         {
             UnhookWindowsHookEx(_hook);

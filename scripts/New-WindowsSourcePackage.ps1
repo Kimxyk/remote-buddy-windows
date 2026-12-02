@@ -15,6 +15,20 @@ if ($binary.Name -ne ('Remote_Buddy_Windows_{0}_x64.zip' -f $ReleaseTag)) {
     throw "Binary package $($binary.Name) does not match release $ReleaseTag."
 }
 
+function Get-PinnedSourceCommit([string]$Checkout, [string]$Url, [string]$Commit, [string]$Name) {
+    $PSNativeCommandUseErrorActionPreference = $false
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        git -C $Checkout fetch --quiet --depth=1 --no-tags $Url $Commit
+        if ($LASTEXITCODE -eq 0) { return }
+        if ($attempt -lt 3) {
+            $delay = 2 * $attempt
+            Write-Warning "Unable to fetch $Name (attempt $attempt of 3). Retrying in $delay seconds."
+            Start-Sleep -Seconds $delay
+        }
+    }
+    throw "Unable to fetch $Name at $Commit after three attempts."
+}
+
 $commit = git -C $repository rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the release commit.' }
 $inputs = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'windows-source-dependencies.json') -Raw | ConvertFrom-Json
@@ -47,8 +61,7 @@ try {
         $checkout = Join-Path $stage "$($source.name)-git"
         git init --quiet $checkout
         if ($LASTEXITCODE -ne 0) { throw "Unable to initialize source fetch for $($source.name)." }
-        git -C $checkout fetch --quiet --depth=1 --no-tags "$upstream.git" $source.commit
-        if ($LASTEXITCODE -ne 0) { throw "Unable to fetch $($source.name) at $($source.commit)." }
+        Get-PinnedSourceCommit -Checkout $checkout -Url "$upstream.git" -Commit $source.commit -Name $source.name
         $fetchedCommit = git -C $checkout rev-parse 'FETCH_HEAD^{commit}'
         if ($LASTEXITCODE -ne 0 -or $fetchedCommit -cne $source.commit) {
             throw "Commit mismatch for $($source.name)."

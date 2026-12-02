@@ -1926,6 +1926,42 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void SettingsSaveFailureBannerRetriesAndLeavesOtherWarningsVisible()
+    {
+        string directory = Directory.CreateTempSubdirectory("rb-save-feedback-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "config.json");
+            var config = new ConfigService(path);
+            using var vm = new MainViewModel(config, new TestBluetoothManager());
+            var observed = new List<bool>();
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(MainViewModel.HasSettingsSaveFailure))
+                    observed.Add(vm.HasSettingsSaveFailure);
+            };
+            vm.WarningBannerMessage = "Existing runtime warning";
+
+            Directory.CreateDirectory(path);
+            vm.GeneralVm.VoiceAutoStopMinutes = 15;
+            Assert.True(vm.HasSettingsSaveFailure);
+            vm.RetrySettingsSaveCommand.Execute(null);
+            Assert.True(vm.HasSettingsSaveFailure);
+
+            Directory.Delete(path);
+            vm.RetrySettingsSaveCommand.Execute(null);
+            Assert.False(vm.HasSettingsSaveFailure);
+            Assert.Equal([true, false], observed);
+            Assert.Equal("Existing runtime warning", vm.WarningBannerMessage);
+            Assert.Equal(15, new ConfigService(path).Current.VoiceAutoStopMinutes);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void MappedTemporaryVoiceShortcutWaitsForReleaseAndNeverChangesSavedShortcut()
     {
         const ulong address = 0x112233445566;

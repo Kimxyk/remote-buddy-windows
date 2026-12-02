@@ -41,6 +41,30 @@ public class ConfigServiceTests : IDisposable
         Assert.Equal(5, service.Current.VoiceAutoStopMinutes);
     }
 
+    [Fact]
+    public void SaveFailure_ChangesOnlyOnWriteResultsAndKeepsPendingSettingsForRetry()
+    {
+        string path = Path.Combine(_tempDir, "blocked-config.json");
+        Directory.CreateDirectory(path);
+        var config = new ConfigService(path);
+        var observedFailures = new List<bool>();
+        config.SaveFailureChanged += () => observedFailures.Add(config.HasSaveFailure);
+
+        config.Update(settings => settings.VoiceAutoStopMinutes = 15);
+        Assert.True(config.HasSaveFailure);
+        Assert.False(config.Save());
+        config.UpsertDevice(new RemoteDevice { Id = "remote" }, save: false);
+        Assert.Equal([true], observedFailures);
+
+        Directory.Delete(path);
+        Assert.True(config.Save());
+        Assert.False(config.HasSaveFailure);
+        Assert.Equal([true, false], observedFailures);
+        var reloaded = new ConfigService(path).Current;
+        Assert.Equal(15, reloaded.VoiceAutoStopMinutes);
+        Assert.Equal("remote", Assert.Single(reloaded.Devices).Id);
+    }
+
     [Theory]
     [InlineData(3, 3)]
     [InlineData(15, 15)]

@@ -60,6 +60,20 @@ public sealed class RemoteButtonGesturesTests
     }
 
     [Fact]
+    public void HoldingTemporaryVoiceShortcutDoesNotRepeatIt()
+    {
+        var fixture = new Fixture();
+        fixture.Mapping.SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TemporaryVoiceShortcut, Shortcut = "Ctrl+Win" };
+        fixture.Mapping.LongPress = new ConfiguredButtonAction { Action = ButtonAction.RepeatSingleClick };
+
+        fixture.Down();
+        fixture.Advance(2000);
+        fixture.Up();
+
+        Assert.Equal([ButtonAction.TemporaryVoiceShortcut], fixture.Fired);
+    }
+
+    [Fact]
     public void DoubleClickReplacesPendingSingleClick()
     {
         var fixture = new Fixture();

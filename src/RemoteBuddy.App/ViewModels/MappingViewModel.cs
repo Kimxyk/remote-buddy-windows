@@ -63,7 +63,7 @@ public partial class MappingGestureViewModel : ObservableObject
         set
         {
             string normalized = value?.Trim() ?? string.Empty;
-            if (Action == ButtonAction.CustomShortcut && !string.IsNullOrEmpty(normalized) &&
+            if (ButtonActionCatalog.UsesShortcut(Action) && !string.IsNullOrEmpty(normalized) &&
                 !NativeInputSender.TryParseShortcut(normalized, out _, out _))
             {
                 ShortcutValidationError = $"无法识别快捷键“{normalized}”，请使用如 Ctrl+C、Alt+Tab、F11 等格式";
@@ -128,7 +128,7 @@ public partial class MappingGestureViewModel : ObservableObject
     public bool IsConfigured => _configured.Action switch
     {
         ButtonAction.Disabled => false,
-        ButtonAction.CustomShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
+        ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut => !string.IsNullOrWhiteSpace(_configured.Shortcut),
         ButtonAction.OpenUrl => !string.IsNullOrWhiteSpace(_configured.Url),
         ButtonAction.OpenCustomApplication => !string.IsNullOrWhiteSpace(_configured.ApplicationProfileId),
         ButtonAction.TextSnippet => !string.IsNullOrWhiteSpace(_configured.Text),
@@ -168,7 +168,7 @@ public partial class MappingGestureViewModel : ObservableObject
     private bool HasConfiguredSingleClick()
     {
         var single = _mapping.GetConfiguredAction(ButtonTrigger.SingleClick);
-        return single.Action is not (ButtonAction.Disabled or ButtonAction.OpenUrl);
+        return ButtonActionCatalog.CanRepeatOnHold(single.Action);
     }
 
     private void Commit()
@@ -361,7 +361,7 @@ public partial class MappingViewModel : ObservableObject
 
     internal event Action<RemoteButton>? HardwareButtonPressed;
     internal event Action? CanvasStateChanged;
-    internal event Action<string?>? RequestOpenShortcutPicker;
+    internal event Action<ButtonAction, string?>? RequestOpenShortcutPicker;
     internal event Action? RequestScrollEditorIntoView;
 
     public bool IsEditorOpen => EditingButton.HasValue && EditingTrigger.HasValue;
@@ -408,12 +408,15 @@ public partial class MappingViewModel : ObservableObject
     public bool ShowRepeatNeedsClickWarning =>
         IsHoldRepeatSelected &&
         EditingButton is { } btn &&
-        GetConfiguredAction(btn, ButtonTrigger.SingleClick).Action is ButtonAction.Disabled or ButtonAction.OpenUrl;
+        !ButtonActionCatalog.CanRepeatOnHold(GetConfiguredAction(btn, ButtonTrigger.SingleClick).Action);
 
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
     public bool ShowCommonPhrasesAdjustTile => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases;
-    public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && EditingConfiguredAction.Action == ButtonAction.CustomShortcut;
+    public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
+    public bool ShowTemporaryVoiceShortcutHelp => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.TemporaryVoiceShortcut;
+    public bool TemporaryVoiceShortcutMatchesDefault => ShowTemporaryVoiceShortcutHelp &&
+        NativeInputSender.AreShortcutsEquivalent(EditingConfiguredAction.Shortcut, _config.Current.InputTool.Shortcut);
     public bool ShowOpenUrlEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && EditingConfiguredAction.Action == ButtonAction.OpenUrl;
     public bool ShowTextSnippetEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases && EditingConfiguredAction.Action == ButtonAction.TextSnippet;
     public bool ShowCustomApplicationEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Applications && EditingConfiguredAction.Action == ButtonAction.OpenCustomApplication;
@@ -534,7 +537,7 @@ public partial class MappingViewModel : ObservableObject
 
     partial void OnCustomShortcutInputChanged(string value)
     {
-        if (_isSyncingSubEditorInputs || EditingConfiguredAction.Action != ButtonAction.CustomShortcut) return;
+        if (_isSyncingSubEditorInputs || !ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action)) return;
         string trimmed = value?.Trim() ?? string.Empty;
         if (!string.IsNullOrEmpty(trimmed) && !NativeInputSender.TryParseShortcut(trimmed, out _, out _))
         {
@@ -667,13 +670,13 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
 
-        if (action == ButtonAction.CustomShortcut)
+        if (ButtonActionCatalog.UsesShortcut(action))
         {
-            if (gesture.Action == ButtonAction.CustomShortcut && !string.IsNullOrWhiteSpace(gesture.Configured.Shortcut))
+            if (gesture.Action == action && !string.IsNullOrWhiteSpace(gesture.Configured.Shortcut))
             {
                 return;
             }
-            RequestOpenShortcutPicker?.Invoke(null);
+            RequestOpenShortcutPicker?.Invoke(action, null);
             return;
         }
 
@@ -728,12 +731,15 @@ public partial class MappingViewModel : ObservableObject
     public void OpenShortcutPicker()
     {
         if (IsNativeKeyboardLocked) return;
-        RequestOpenShortcutPicker?.Invoke(EditingConfiguredAction.Shortcut);
+        var current = EditingConfiguredAction;
+        if (ButtonActionCatalog.UsesShortcut(current.Action)) RequestOpenShortcutPicker?.Invoke(current.Action, current.Shortcut);
     }
 
-    public void ApplyCustomShortcut(string? shortcut)
+    public void ApplyCustomShortcut(string? shortcut, ButtonAction? action = null)
     {
         if (IsNativeKeyboardLocked || GetEditingGesture() is not { } gesture) return;
+        var targetAction = action ?? (ButtonActionCatalog.UsesShortcut(gesture.Action) ? gesture.Action : ButtonAction.CustomShortcut);
+        if (!ButtonActionCatalog.UsesShortcut(targetAction)) return;
         string? normalized = string.IsNullOrWhiteSpace(shortcut) ? null : shortcut.Trim();
         if (normalized != null && !NativeInputSender.TryParseShortcut(normalized, out _, out _))
         {
@@ -742,9 +748,7 @@ public partial class MappingViewModel : ObservableObject
         }
         ShortcutValidationError = string.Empty;
         SelectedCategory = ButtonActionCategory.Custom;
-        var next = gesture.Configured.Clone();
-        next.Action = ButtonAction.CustomShortcut;
-        next.Shortcut = normalized;
+        var next = new ConfiguredButtonAction { Action = targetAction, Shortcut = normalized };
         gesture.SetConfigured(next);
         SyncSubEditorInputs(next);
         RefreshEditorCollections();
@@ -1324,6 +1328,8 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
         OnPropertyChanged(nameof(ShowCommonPhrasesAdjustTile));
         OnPropertyChanged(nameof(ShowCustomShortcutEditor));
+        OnPropertyChanged(nameof(ShowTemporaryVoiceShortcutHelp));
+        OnPropertyChanged(nameof(TemporaryVoiceShortcutMatchesDefault));
         OnPropertyChanged(nameof(ShowOpenUrlEditor));
         OnPropertyChanged(nameof(ShowTextSnippetEditor));
         OnPropertyChanged(nameof(ShowCustomApplicationEditor));

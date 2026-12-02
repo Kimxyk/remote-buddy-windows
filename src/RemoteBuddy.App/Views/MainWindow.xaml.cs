@@ -155,6 +155,7 @@ public partial class MainWindow : Window
             vm.PropertyChanged += OnTrayStateChanged;
         }
         ActionFeedback.Failed += OnActionFailed;
+        ActionFeedback.StatusChanged += OnActionStatusChanged;
         _wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);
@@ -229,11 +230,15 @@ public partial class MainWindow : Window
         _trayData.szTip = recording ? "Remote Buddy · 正在接收遥控器语音" : "Remote Buddy (Windows)";
     }
 
-    private void OnActionFailed(string action, string reason)
+    private void OnActionFailed(string action, string reason) => ShowActionFeedback($"{action}失败", reason, isFailure: true);
+
+    private void OnActionStatusChanged(string action, string message) => ShowActionFeedback(action, message, isFailure: false);
+
+    private void ShowActionFeedback(string title, string message, bool isFailure)
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(() => OnActionFailed(action, reason));
+            Dispatcher.BeginInvoke(() => ShowActionFeedback(title, message, isFailure));
             return;
         }
         if (_hwndSource == null || Dispatcher.HasShutdownStarted) return;
@@ -246,7 +251,7 @@ public partial class MainWindow : Window
                 window.Closed += (_, _) => _actionFeedbackWindow = null;
                 _actionFeedbackWindow = window;
             }
-            _actionFeedbackWindow.ShowFailure(action, reason);
+            _actionFeedbackWindow.ShowMessage(title, message, isFailure);
         }
         catch (Exception ex)
         {
@@ -397,6 +402,7 @@ public partial class MainWindow : Window
         Deactivated -= OnWindowActivatedChanged;
         IsVisibleChanged -= OnWindowVisibilityChanged;
         ActionFeedback.Failed -= OnActionFailed;
+        ActionFeedback.StatusChanged -= OnActionStatusChanged;
         _actionFeedbackWindow?.Close();
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;

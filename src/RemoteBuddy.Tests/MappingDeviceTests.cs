@@ -342,7 +342,7 @@ public class MappingDeviceTests
 
             var vm = new MappingViewModel(config);
             int pickerRequests = 0;
-            vm.RequestOpenShortcutPicker += _ => pickerRequests++;
+            vm.RequestOpenShortcutPicker += (_, _) => pickerRequests++;
 
             vm.BeginEdit(RemoteButton.Back, ButtonTrigger.SingleClick);
             Assert.Equal(ButtonAction.Escape, vm.GetConfiguredAction(RemoteButton.Back, ButtonTrigger.SingleClick).Action);
@@ -363,6 +363,18 @@ public class MappingDeviceTests
                 .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
             Assert.Equal(ButtonAction.CustomShortcut, updated.Action);
             Assert.Equal("Ctrl+K", updated.Shortcut);
+
+            vm.SelectAction(ButtonAction.TemporaryVoiceShortcut);
+            Assert.Equal(2, pickerRequests);
+            Assert.Equal(ButtonAction.CustomShortcut, vm.EditingConfiguredAction.Action);
+            vm.ApplyCustomShortcut("LCtrl+F5", ButtonAction.TemporaryVoiceShortcut);
+            Assert.True(vm.TemporaryVoiceShortcutMatchesDefault);
+            vm.CustomShortcutInput = "Ctrl+Win";
+            Assert.False(vm.TemporaryVoiceShortcutMatchesDefault);
+            var alternate = new ConfigService(path).Current.Devices.Single().Mappings
+                .Single(m => m.Button == RemoteButton.Back).GetConfiguredAction(ButtonTrigger.SingleClick);
+            Assert.Equal(ButtonAction.TemporaryVoiceShortcut, alternate.Action);
+            Assert.Equal("Ctrl+Win", alternate.Shortcut);
         }
         finally
         {

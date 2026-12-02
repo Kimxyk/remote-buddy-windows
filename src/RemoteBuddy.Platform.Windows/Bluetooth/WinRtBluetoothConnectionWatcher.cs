@@ -23,6 +23,8 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
     private readonly ConcurrentDictionary<string, ulong> _idToAddress = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Radio> _monitoredRadios = [];
     private DeviceWatcher? _watcher;
+    private Timer? _restartTimer;
+    private int _restartAttempts;
     private bool _radioMonitorStarted;
     private bool _disposed;
 
@@ -42,6 +44,8 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
                 return;
             }
 
+            _restartTimer?.Dispose();
+            _restartTimer = null;
             StopWatcherLocked();
 
             try
@@ -55,12 +59,15 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
                 watcher.Updated += OnDeviceUpdated;
                 watcher.Removed += OnDeviceRemoved;
                 watcher.Stopped += OnWatcherStopped;
-                watcher.Start();
+                watcher.EnumerationCompleted += OnEnumerationCompleted;
                 _watcher = watcher;
+                watcher.Start();
                 AppLogger.Info("Started WinRT AEP connection watcher for paired BLE remotes", "BluetoothManager");
             }
             catch (Exception ex)
             {
+                StopWatcherLocked();
+                ScheduleRestartLocked();
                 AppLogger.Warn($"Failed to start WinRT AEP connection watcher: {ex.Message}", "BluetoothManager");
             }
 
@@ -194,7 +201,28 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
 
     private void OnWatcherStopped(DeviceWatcher sender, object args)
     {
-        AppLogger.Debug($"WinRT AEP connection watcher stopped (Status={sender.Status})", "BluetoothManager");
+        var status = sender.Status;
+        AppLogger.Debug($"WinRT AEP connection watcher stopped (Status={status})", "BluetoothManager");
+        lock (_lock)
+        {
+            if (sender == _watcher && status == DeviceWatcherStatus.Aborted)
+                ScheduleRestartLocked();
+        }
+    }
+
+    private void OnEnumerationCompleted(DeviceWatcher sender, object args)
+    {
+        lock (_lock)
+        {
+            if (sender == _watcher) _restartAttempts = 0;
+        }
+    }
+
+    private void ScheduleRestartLocked()
+    {
+        if (_disposed || _restartTimer != null || _restartAttempts >= 3) return;
+        var delay = TimeSpan.FromSeconds(1 << _restartAttempts++);
+        _restartTimer = new Timer(_ => EnsureStarted(), null, delay, Timeout.InfiniteTimeSpan);
     }
 
     private async Task StartRadioMonitorAsync()
@@ -226,6 +254,7 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
         if (sender.State == RadioState.On)
         {
             AppLogger.Info("Bluetooth radio transitioned to On; refreshing paired remote connections", "BluetoothManager");
+            lock (_lock) _restartAttempts = 0;
             EnsureStarted();
             BluetoothRadioRestored?.Invoke();
         }
@@ -241,6 +270,7 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
         watcher.Updated -= OnDeviceUpdated;
         watcher.Removed -= OnDeviceRemoved;
         watcher.Stopped -= OnWatcherStopped;
+        watcher.EnumerationCompleted -= OnEnumerationCompleted;
 
         try
         {
@@ -261,6 +291,8 @@ internal sealed class WinRtBluetoothConnectionWatcher : IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _restartTimer?.Dispose();
+            _restartTimer = null;
             StopWatcherLocked();
             radios = _monitoredRadios.ToArray();
             _monitoredRadios.Clear();

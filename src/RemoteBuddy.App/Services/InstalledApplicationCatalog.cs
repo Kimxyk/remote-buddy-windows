@@ -45,7 +45,7 @@ internal static class InstalledApplicationCatalog
             Add(byPath, app);
 
         var result = byPath.Values
-            .Where(app => !string.IsNullOrWhiteSpace(app.DisplayName) && File.Exists(app.ExecutablePath))
+            .Where(app => !string.IsNullOrWhiteSpace(app.DisplayName) && IsExecutableAvailable(app))
             .OrderBy(app => app.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
@@ -57,6 +57,19 @@ internal static class InstalledApplicationCatalog
         }
     }
 
+    /// <summary>
+    /// WindowsApps is protected by ACL; a standard user token gets ACCESS_DENIED
+    /// and File.Exists returns false even though the executable is launchable.
+    /// MSIX entries come from PackageManager + a successfully loaded manifest,
+    /// and running processes come from a live Process, so both already prove
+    /// the executable exists. Only registry entries need a File.Exists check.
+    /// </summary>
+    private static bool IsExecutableAvailable(InstalledApplication app) => app.Source switch
+    {
+        "MSIX" or "进程" => true,
+        _ => File.Exists(app.ExecutablePath)
+    };
+
     private static void Add(Dictionary<string, InstalledApplication> target, InstalledApplication app)
     {
         if (string.IsNullOrWhiteSpace(app.ExecutablePath)) return;
@@ -64,11 +77,11 @@ internal static class InstalledApplicationCatalog
         try { path = Path.GetFullPath(app.ExecutablePath); }
         catch { return; }
 
-        if (!target.TryGetValue(path, out var existing) ||
-            (existing.Source == "进程" && app.Source != "进程"))
-        {
+        // Sources are enumerated in priority order (MSIX, registry, process):
+        // first entry for a path wins, so a real installation is never replaced
+        // by a same-path process entry.
+        if (!target.ContainsKey(path))
             target[path] = app with { ExecutablePath = path };
-        }
     }
 
     private static IEnumerable<InstalledApplication> ReadStorePackages()
@@ -84,8 +97,8 @@ internal static class InstalledApplicationCatalog
                 catch { continue; }
 
                 string manifest = Path.Combine(root, "AppxManifest.xml");
-                if (!File.Exists(manifest)) continue;
-
+                // Let XDocument.Load decide readability: File.Exists returns false
+                // under a standard user token for WindowsApps and would skip the app.
                 XDocument document;
                 try { document = XDocument.Load(manifest); }
                 catch { continue; }
@@ -111,7 +124,12 @@ internal static class InstalledApplicationCatalog
                     string path;
                     try
                     {
-                        path = Path.GetFullPath(Path.Combine(root, executable.Replace('\\', Path.DirectorySeparatorChar)));
+                        string relative = executable.Replace('\\', Path.DirectorySeparatorChar)
+                            .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        path = Path.GetFullPath(Path.Combine(root, relative));
+                        // A manifest executable must stay inside the package root.
+                        if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                            continue;
                     }
                     catch { continue; }
 
@@ -182,7 +200,9 @@ internal static class InstalledApplicationCatalog
     /// </summary>
     public static string? TryGetPackageFamilyName(string executablePath)
     {
-        if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath)) return null;
+        // Do not gate on File.Exists: a standard user cannot stat files under
+        // WindowsApps even though the packaged app is perfectly launchable.
+        if (string.IsNullOrWhiteSpace(executablePath)) return null;
 
         string normalized;
         try { normalized = Path.GetFullPath(executablePath); }
@@ -241,8 +261,10 @@ internal static class InstalledApplicationCatalog
                 try
                 {
                     if (process.MainWindowHandle == IntPtr.Zero) continue;
+                    // A live process is itself proof the executable exists; do not
+                    // stat it (WindowsApps paths are unreadable to standard users).
                     string? path = process.MainModule?.FileName;
-                    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+                    if (string.IsNullOrWhiteSpace(path)) continue;
 
                     string? familyName = ForegroundApplication.TryReadPackageFamilyName((uint)process.Id);
                     apps.Add(new InstalledApplication(process.ProcessName, path, "进程", familyName));

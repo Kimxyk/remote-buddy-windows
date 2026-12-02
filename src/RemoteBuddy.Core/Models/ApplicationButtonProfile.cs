@@ -35,6 +35,12 @@ public sealed class ApplicationButtonProfile
         return firstSegment.Contains('_') ? firstSegment : null;
     }
 
+    /// <summary>
+    /// Matches by PFN first, then falls back to the executable path.
+    /// All launchable applications of one package intentionally share a single
+    /// profile: helpers (AppListEntry="none") are filtered out of the catalog,
+    /// so a PFN effectively identifies one user-facing app.
+    /// </summary>
     public bool Matches(string? path, string? packageFamilyName = null)
     {
         if (!string.IsNullOrEmpty(PackageFamilyName) && !string.IsNullOrEmpty(packageFamilyName) &&

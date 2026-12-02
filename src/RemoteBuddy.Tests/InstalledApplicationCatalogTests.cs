@@ -1,8 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-using System.Reflection;
-using RemoteBuddy.App.ViewModels;
+using RemoteBuddy.App.Services;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -10,26 +9,21 @@ namespace RemoteBuddy.Tests;
 public class InstalledApplicationCatalogTests
 {
     [Fact]
-    public void GetInstalledApplications_ReturnsExecutablePaths()
+    public void GetInstalledApplications_ReturnsWellFormedEntries()
     {
-        var catalogType = typeof(MappingViewModel).Assembly
-            .GetType("RemoteBuddy.App.Services.InstalledApplicationCatalog");
-        Assert.NotNull(catalogType);
-
-        var method = catalogType!.GetMethod("GetInstalledApplications", BindingFlags.Public | BindingFlags.Static);
-        Assert.NotNull(method);
-
-        var result = method!.Invoke(null, [true]) as System.Collections.IEnumerable;
-        Assert.NotNull(result);
-
-        var apps = result!.Cast<object>().ToList();
-        Assert.NotEmpty(apps);
+        // Call the internal catalog directly (InternalsVisibleTo is configured).
+        // Do not assert NotEmpty: a minimal CI image may have no discoverable apps.
+        var apps = InstalledApplicationCatalog.GetInstalledApplications(forceRefresh: true);
 
         foreach (var app in apps)
         {
-            string? path = app.GetType().GetProperty("ExecutablePath")?.GetValue(app) as string;
-            Assert.False(string.IsNullOrWhiteSpace(path));
-            Assert.True(File.Exists(path), $"Catalog returned a missing executable: {path}");
+            Assert.False(string.IsNullOrWhiteSpace(app.DisplayName));
+            Assert.False(string.IsNullOrWhiteSpace(app.ExecutablePath));
+            // Entries may live under WindowsApps, which a standard user cannot
+            // stat; a rooted, .exe-suffixed path is all we can assert here.
+            Assert.True(Path.IsPathRooted(app.ExecutablePath), $"Not a rooted path: {app.ExecutablePath}");
+            Assert.True(string.Equals(Path.GetExtension(app.ExecutablePath), ".exe", StringComparison.OrdinalIgnoreCase),
+                $"Not an executable: {app.ExecutablePath}");
         }
     }
 }

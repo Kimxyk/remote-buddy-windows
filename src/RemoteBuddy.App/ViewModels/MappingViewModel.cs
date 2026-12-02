@@ -469,7 +469,9 @@ public partial class MappingViewModel : ObservableObject
         _navigate = navigate;
         SyncDevicesCollection();
         _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
-        RefreshAvailableApplications();
+        // Application enumeration is deferred until the mapping page is first
+        // shown (EnsureApplicationsLoaded). Doing it here would block startup:
+        // PackageManager + manifest XML + registry + Process.GetProcesses().
         RefreshApplicationScopes();
         LoadMappings();
     }

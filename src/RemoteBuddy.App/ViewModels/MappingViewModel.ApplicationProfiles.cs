@@ -16,7 +16,22 @@ public partial class MappingViewModel
 {
     public ObservableCollection<MappingApplicationScope> ApplicationScopes { get; } = new();
 
-    public ObservableCollection<InstalledApplication> AvailableApplications { get; } = new();
+    [ObservableProperty]
+    private ObservableCollection<InstalledApplication> _availableApplications = new();
+
+    private bool _applicationsLoaded;
+
+    /// <summary>
+    /// Lazily populates the application dropdown. Called when the mapping page
+    /// is first shown, never from the ViewModel constructor, because enumeration
+    /// scans packages, manifests, registry and running processes synchronously.
+    /// </summary>
+    public void EnsureApplicationsLoaded()
+    {
+        if (_applicationsLoaded) return;
+        _applicationsLoaded = true;
+        RefreshAvailableApplications();
+    }
 
     [ObservableProperty]
     private MappingApplicationScope? _selectedApplicationScope;
@@ -32,10 +47,14 @@ public partial class MappingViewModel
         string? previous = SelectedInstalledApplication?.ExecutablePath;
         string? previousCustom = SelectedCustomApplicationCandidate?.ExecutablePath;
 
-        AvailableApplications.Clear();
-        AvailableApplications.Add(new("选择已安装应用…", string.Empty, string.Empty));
-        foreach (var app in InstalledApplicationCatalog.GetInstalledApplications(forceRefresh))
-            AvailableApplications.Add(app);
+        // Build the full list first, then replace the collection in one shot so
+        // hundreds of entries do not raise hundreds of CollectionChanged events.
+        var items = new List<InstalledApplication>
+        {
+            new("选择已安装应用…", string.Empty, string.Empty)
+        };
+        items.AddRange(InstalledApplicationCatalog.GetInstalledApplications(forceRefresh));
+        AvailableApplications = new ObservableCollection<InstalledApplication>(items);
 
         SelectedInstalledApplication = AvailableApplications.FirstOrDefault(app =>
             !string.IsNullOrEmpty(previous) && string.Equals(app.ExecutablePath, previous, StringComparison.OrdinalIgnoreCase))
@@ -122,7 +141,10 @@ public partial class MappingViewModel
 
     public void AddApplicationMapping(string executablePath, string? packageFamilyName = null)
     {
-        if (SelectedDevice is not { } device || !File.Exists(executablePath) ||
+        // A packaged app's exe lives under WindowsApps, which a standard user
+        // cannot stat; File.Exists would silently reject a perfectly valid
+        // selection. Rely on the .exe extension and the catalog/PFN instead.
+        if (SelectedDevice is not { } device ||
             !string.Equals(Path.GetExtension(executablePath), ".exe", StringComparison.OrdinalIgnoreCase)) return;
 
         string path = Path.GetFullPath(executablePath);

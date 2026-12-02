@@ -36,6 +36,8 @@ public partial class MappingPage : UserControl
     {
         AttachViewModel(DataContext as MappingViewModel);
         MappingCanvasControl.DataContext = DataContext;
+        // Enumerate installed apps only when the mapping page is actually shown.
+        (DataContext as MappingViewModel)?.EnsureApplicationsLoaded();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)

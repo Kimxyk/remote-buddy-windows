@@ -779,6 +779,57 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void DirectDirections_ReleaseAcrossSourcesAndKeepOtherRemoteOwners()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"direction-owners-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var bluetooth = new TestBluetoothManager();
+            foreach (ulong address in new ulong[] { 0x112233445566, 0x112233445577 })
+            {
+                bluetooth.ReadyAddresses.Add(address);
+                config.Current.Devices.Add(new RemoteDevice
+                {
+                    Id = address.ToString("X12"), BluetoothAddress = address,
+                    Name = "Chromecast Remote", ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings = [new ButtonMapping
+                    {
+                        Button = RemoteButton.Left,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.DirectPassthrough }
+                    }]
+                });
+            }
+
+            const ulong first = 0x112233445566;
+            const ulong second = 0x112233445577;
+            var edges = new List<bool>();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                SendDirectionalKeyForTest = (_, up) => { edges.Add(up); return true; }
+            };
+
+            vm.HandleDeviceButton(first, RemoteButton.Left, true, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(first, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+            vm.HandleDeviceButton(first, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+            vm.HandleDeviceButton(second, RemoteButton.Left, true);
+            vm.HandleDeviceButton(first, RemoteButton.Left, false, MainViewModel.InputSource.HidReader);
+            Assert.Equal([false, true, false], edges);
+
+            bluetooth.ReadyAddresses.Remove(first);
+            bluetooth.RaiseConnectionStatusChanged(false, "", first);
+            Assert.Equal([false, true, false], edges);
+
+            vm.HandleDeviceButton(second, RemoteButton.Left, false);
+            Assert.Equal([false, true, false, true], edges);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void GoogleG9N9N_DirectionalKey_ExecutesShortcutNormally()
     {
         string path = Path.Combine(Path.GetTempPath(), $"g9n9n-dpad-{Guid.NewGuid():N}.json");

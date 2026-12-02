@@ -82,6 +82,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private long _etwProbeRound;
     private bool _etwElevationDeclined;
     private bool _voiceKeyGuardInstalled;
+    internal Func<ushort, bool, bool> SendDirectionalKeyForTest { get; set; } = NativeInputSender.SendKey;
 
     private void ResetGestures()
     {
@@ -112,12 +113,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var entry in _heldDirectPassthrough.Where(e => address == null || e.Address == address.Value).ToArray())
         {
-            _heldDirectPassthrough.Remove(entry);
-            if (NativeInputSender.TryGetDirectionVirtualKey(entry.Button, out ushort vk))
-            {
-                NativeInputSender.SendKey(vk, isKeyUp: true);
-            }
+            ReleaseDirectionalKey(entry.Address, entry.Button);
         }
+    }
+
+    private bool ReleaseDirectionalKey(ulong address, RemoteButton button)
+    {
+        if (!_heldDirectPassthrough.Remove((address, button))) return false;
+
+        if (!_heldDirectPassthrough.Any(entry => entry.Button == button) &&
+            NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk))
+            SendDirectionalKeyForTest(vk, true);
+        return true;
     }
 
     private static string GetPhraseRoutingSource(ulong address) => $"hid:{address:X12}";
@@ -540,7 +547,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             int generation = Interlocked.Increment(ref _buttonSourceGeneration);
             CancelEtwTasks();
             _chromecastButtonReceiver.Stop();
-            ResetGestures();
+            foreach (var oldSource in currentEtwSources)
+            {
+                if (!wanted.Any(source => EtwSourcesMatch([source], [oldSource])))
+                    ResetDeviceGestures(oldSource.Address);
+            }
             Volatile.Write(ref _etwSources, wanted);
             lock (_etwProbeLock)
             {
@@ -1245,7 +1256,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _dedup[address] = deviceDedup;
         }
         bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
-        if (deviceDedup.TryGetValue((button, isDown), out var last))
+        if (ButtonActionCatalog.IsDirectional(button))
+        {
+            if (wasDown == isDown)
+            {
+                LogButtonRoute("duplicate direction edge");
+                return;
+            }
+        }
+        else if (deviceDedup.TryGetValue((button, isDown), out var last))
         {
             long elapsed = now - last.Time;
             if (last.Source != source && elapsed < 150)
@@ -1321,12 +1340,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!isDown)
         {
-            if (_heldDirectPassthrough.Remove((address, button)) &&
-                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort releasedKey))
-            {
-                NativeInputSender.SendKey(releasedKey, isKeyUp: true);
-            }
-            else if (_gestures.TryGetValue(address, out var receivingGestures))
+            if (!ReleaseDirectionalKey(address, button) &&
+                _gestures.TryGetValue(address, out var receivingGestures))
             {
                 receivingGestures.HandleUp(button);
             }
@@ -1344,10 +1359,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_gestures.TryGetValue(address, out var pendingGestures)) pendingGestures.CancelButton(button);
             if (!RemoteDevice.HasNativeKeyboardNavigation(sourceDevice.ModelType) &&
-                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk) &&
-                _heldDirectPassthrough.Add((address, button)))
+                NativeInputSender.TryGetDirectionVirtualKey(button, out ushort vk))
             {
-                NativeInputSender.SendKey(vk, isKeyUp: false);
+                bool alreadyHeld = _heldDirectPassthrough.Any(entry => entry.Button == button);
+                if (_heldDirectPassthrough.Add((address, button)) && !alreadyHeld)
+                    SendDirectionalKeyForTest(vk, false);
             }
             LogButtonRoute("direct passthrough");
             return;

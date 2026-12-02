@@ -165,4 +165,28 @@ public class ActionFeedbackTests
         Assert.Equal("直接输入短语", ButtonActionCatalog.FormatFeedbackActionName(
             new ConfiguredButtonAction { Action = ButtonAction.TextSnippet, Text = "机密内容" }));
     }
+
+    [Fact]
+    public void DismissedPresentation_ResetsMergeCounters_ForSuccessAndFailure()
+    {
+        var now = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero);
+        var center = new ActionFeedbackCenter(now: () => now, hideSuccessFeedback: () => false);
+
+        center.RecordSuccess(nameof(ButtonAction.Screenshot), "截屏");
+        Assert.Equal("已执行「截屏」", center.CurrentPresentation!.Title);
+        center.Dismiss();
+        now = now.AddMilliseconds(200);
+        center.RecordSuccess(nameof(ButtonAction.Screenshot), "截屏");
+        Assert.True(center.CurrentPresentation!.Title == "已执行「截屏」",
+            "a dismissed success card must not merge the next action into it");
+
+        center.Dismiss();
+        center.RecordFailure("voice_shortcut", "语音输入", "需要管理员权限");
+        Assert.Equal("「语音输入」未执行", center.CurrentPresentation!.Title);
+        center.Dismiss();
+        now = now.AddMilliseconds(200);
+        center.RecordFailure("voice_shortcut", "语音输入", "需要管理员权限");
+        Assert.True(center.CurrentPresentation!.Title == "「语音输入」未执行",
+            "a dismissed failure card must not merge the next failure into it");
+    }
 }

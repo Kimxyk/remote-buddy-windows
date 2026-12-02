@@ -292,6 +292,10 @@ internal sealed class ActionFeedbackCenter
             {
                 _expiresAt = timestamp + toResume;
                 resumedRemaining = toResume;
+                // Hover pauses the failure card's lifetime, so the merge window must
+                // not elapse while the card is held on screen. Restart it at resume.
+                if (_lastPresented is { Kind: ActionFeedbackKind.Failure } last)
+                    _lastPresented = last with { At = timestamp };
             }
         }
 
@@ -405,6 +409,8 @@ internal sealed class ActionFeedbackCenter
         _expiresAt = null;
         _isHovering = false;
         _remainingOnHover = null;
+        // A dismissed card starts fresh: do not merge the next event into it.
+        _lastPresented = null;
     }
 }
 

@@ -428,6 +428,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     private bool _hasVoiceTranscriptionSessionOccurred = false;
     private bool _hasTranscriptionTextChangedThisRound = false;
+    private bool _verificationTrialActive;
     private bool _loggedVerificationAudio;
     private bool _verificationAudioReceived;
     private bool _verificationSessionHadAudio;
@@ -583,7 +584,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 {
                     HasAudioTested = true;
                 }
-                if (CurrentWizardStep == WizardStep.TranscriptionVerify && level > 0.05f && !_loggedVerificationAudio)
+                if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive && level > 0.05f && !_loggedVerificationAudio)
                 {
                     _loggedVerificationAudio = true;
                     _verificationAudioReceived = true;
@@ -593,7 +594,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
             if (App.Current?.Dispatcher != null && !App.Current.Dispatcher.CheckAccess())
             {
-                App.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, Update);
+                App.Current.Dispatcher.BeginInvoke(Update);
             }
             else
             {
@@ -608,7 +609,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             {
                 LiveAudioLevel = 0f;
                 _loggedVerificationAudio = false;
-                if (CurrentWizardStep == WizardStep.TranscriptionVerify &&
+                if (CurrentWizardStep == WizardStep.TranscriptionVerify && _verificationTrialActive &&
                     string.IsNullOrEmpty(_lastShortcutDispatchError))
                 {
                     _hasVoiceTranscriptionSessionOccurred = true;
@@ -616,6 +617,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     _verificationSessionHadShortcut = _verificationShortcutSent;
                     AppLogger.Info($"Transcription verification voice session ended: addr=0x{addr:X12}", "OnboardingViewModel");
                 }
+                _verificationTrialActive = false;
                 _verificationAudioReceived = false;
                 _verificationShortcutSent = false;
             }
@@ -638,6 +640,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 if (CurrentWizardStep == WizardStep.ButtonTest)
                 {
                     NotifyButtonPressed(RemoteButton.Voice);
+                }
+                else if (CurrentWizardStep == WizardStep.TranscriptionVerify)
+                {
+                    _verificationTrialActive = true;
+                    _hasVoiceTranscriptionSessionOccurred = false;
                 }
             }
 
@@ -868,6 +875,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             _hasTranscriptionTextChangedThisRound = false;
             _loggedVerificationAudio = false;
             _verificationAudioReceived = false;
+            _verificationTrialActive = false;
             _verificationSessionHadAudio = false;
             _verificationShortcutSent = false;
             _verificationSessionHadShortcut = false;
@@ -998,7 +1006,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     return;
                 }
                 bool external = CanConfirmExternalTranscription && ConfirmExternalTranscription;
-                if (external && (!_verificationSessionHadShortcut || !_verificationSessionHadAudio))
+                if (!_verificationSessionHadShortcut || !_verificationSessionHadAudio)
                 {
                     ValidationError = "请用遥控器完成一次语音测试，确认快捷键已发送且收到遥控器音频。";
                     return;

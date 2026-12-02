@@ -354,6 +354,9 @@ public class ConvertersAndViewModelTests
         Assert.Equal(WizardStep.TranscriptionVerify, intWizard.CurrentWizardStep);
         Assert.Equal("第 2 步：真实输入法转写验收", intWizard.StepTitle);
 
+        dummyBt.RaiseVoiceSessionStarted();
+        intWizard.RecordVoiceShortcutDispatch(true);
+        dummyBt.RaiseAudioLevel(0.5f);
         dummyBt.RaiseVoiceSessionEnded();
         intWizard.TranscriptionTestText = "语音转写测试";
         intWizard.IsTranscriptionVerified = true;
@@ -926,6 +929,9 @@ public class ConvertersAndViewModelTests
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
             Assert.Equal(tool, wizard.ActiveVerificationInputTool?.Tool);
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            bluetooth.RaiseVoiceSessionStarted();
+            wizard.RecordVoiceShortcutDispatch(true);
+            bluetooth.RaiseAudioLevel(0.5f);
             bluetooth.RaiseVoiceSessionEnded();
             wizard.TranscriptionTestText = "测试转写";
             wizard.IsTranscriptionVerified = true;
@@ -956,16 +962,19 @@ public class ConvertersAndViewModelTests
         vm.ConfirmExternalTranscription = true;
         vm.IsTranscriptionVerified = true;
 
+        bt.RaiseVoiceSessionStarted();
         bt.RaiseAudioLevel(0.5f);
         bt.RaiseVoiceSessionEnded();
         vm.NextStep();
         Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
 
+        bt.RaiseVoiceSessionStarted();
         vm.RecordVoiceShortcutDispatch(true);
         bt.RaiseVoiceSessionEnded();
         vm.NextStep();
         Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
 
+        bt.RaiseVoiceSessionStarted();
         vm.RecordVoiceShortcutDispatch(true);
         bt.RaiseAudioLevel(0.5f);
         bt.RaiseVoiceSessionEnded();
@@ -1007,6 +1016,15 @@ public class ConvertersAndViewModelTests
             Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
             Assert.Contains("完成一次实际语音转写", vm.ValidationError);
 
+            bt.RaiseVoiceSessionStarted();
+            bt.RaiseVoiceSessionEnded();
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            Assert.Contains("确认快捷键已发送且收到遥控器音频", vm.ValidationError);
+
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
             bt.RaiseVoiceSessionEnded();
             vm.NextStep();
             Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
@@ -1016,6 +1034,9 @@ public class ConvertersAndViewModelTests
             Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
             Assert.Equal(string.Empty, vm.TranscriptionTestText);
             Assert.False(vm.IsTranscriptionVerified);
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
             bt.RaiseVoiceSessionEnded();
             vm.IsTranscriptionVerified = true;
             vm.NextStep();

@@ -274,6 +274,25 @@ public class G9N9NSmartToggleTests
         Assert.Equal(expected, manager.SmartTogglePhaseForTest);
     }
 
+    [Theory]
+    [InlineData(BluetoothSessionState.Opening)]
+    [InlineData(BluetoothSessionState.Streaming)]
+    public void SmartToggle_ReopenRejectsUnsupportedCodec(BluetoothSessionState state)
+    {
+        using var manager = new WinRtBluetoothManager
+        {
+            ConnectedDeviceNameOverride = "Chromecast Remote"
+        };
+        manager.SetSessionStateForTest(state, 103, G9N9NSmartToggleSession.Phase.PhysicalPressed);
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStop, 0x02]);
+        Assert.Equal(G9N9NSmartToggleSession.Phase.AwaitingReopen, manager.SmartTogglePhaseForTest);
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x01, 0x01, 104]);
+
+        Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
+        Assert.Equal(G9N9NSmartToggleSession.Phase.Idle, manager.SmartTogglePhaseForTest);
+    }
+
     [Fact]
     public async Task WinRtBluetoothManager_LateOpenWriteFailure_PreservesAcknowledgedVoiceSession()
     {

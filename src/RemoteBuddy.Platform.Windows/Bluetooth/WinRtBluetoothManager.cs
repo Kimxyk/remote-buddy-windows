@@ -1118,13 +1118,32 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             if (writeStatus != GattCommunicationStatus.Success)
             {
-                AppLogger.Error($"Failed to send ATVV MicrophoneOpen packet: Status={writeStatus}", component: "BluetoothManager");
-                return HandleMicrophoneOpenWriteFailure(currentConnGen, currentSessGen, startTcs);
+                lock (_stateLock)
+                {
+                    if (!IsCurrentReopen(currentConnGen, currentSessGen, _smartToggle.Generation))
+                    {
+                        AppLogger.Error($"Failed to send ATVV MicrophoneOpen packet: Status={writeStatus}", component: "BluetoothManager");
+                        return HandleMicrophoneOpenWriteFailure(currentConnGen, currentSessGen, startTcs);
+                    }
+                    // The hands-free reopen now owns the confirmation and timeout.
+                }
             }
 
             // Hold Opening until remote confirms with AUDIO_START (0x04) carrying SessionID
             Task completed = await Task.WhenAny(startTcs.Task, Task.Delay(AudioStartWaitTimeout, connToken))
                 .ConfigureAwait(false);
+
+            if (completed != startTcs.Task && !connToken.IsCancellationRequested)
+            {
+                bool reopening;
+                lock (_stateLock)
+                    reopening = IsCurrentReopen(currentConnGen, currentSessGen, _smartToggle.Generation);
+                if (reopening)
+                {
+                    completed = await Task.WhenAny(startTcs.Task,
+                        Task.Delay(TimeSpan.FromMilliseconds(G9N9NSmartToggleSession.ReopenTimeoutMs), connToken)).ConfigureAwait(false);
+                }
+            }
 
             if (completed == startTcs.Task && await startTcs.Task.ConfigureAwait(false))
             {
@@ -1490,25 +1509,31 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void ScheduleSmartToggleReopenTimeout(ulong generation)
     {
         CancelSmartToggleReopenTimer();
+        int connection = _connectionGeneration;
+        int session = _sessionGeneration;
         _smartToggleReopenTimer = new System.Threading.Timer(_ =>
-        {
-            try
-            {
-                if (_smartToggle.IsAwaitingReopen && _smartToggle.Generation == generation)
-                {
-                    AppLogger.Warn("G9N9N smart-toggle reopen timed out", "BluetoothManager");
-                    _smartToggle.Reset();
-                    _ = StopVoiceSessionAsync();
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Error in smart-toggle reopen timer", ex, "BluetoothManager");
-            }
-        }, null, (int)G9N9NSmartToggleSession.ReopenTimeoutMs, Timeout.Infinite);
+            AbortSmartToggleReopen(connection, session, generation, "G9N9N smart-toggle reopen timed out"),
+            null, (int)G9N9NSmartToggleSession.ReopenTimeoutMs, Timeout.Infinite);
     }
 
-    private async Task ReopenMicrophoneAsync(ulong generation)
+    private bool IsCurrentReopen(int connection, int session, ulong generation) =>
+        connection == _connectionGeneration && session == _sessionGeneration &&
+        _sessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming &&
+        _smartToggle.IsAwaitingReopen && _smartToggle.Generation == generation;
+
+    private void AbortSmartToggleReopen(int connection, int session, ulong generation, string reason)
+    {
+        lock (_stateLock)
+        {
+            if (!IsCurrentReopen(connection, session, generation)) return;
+            AppLogger.Warn(reason, "BluetoothManager");
+            _smartToggle.Reset();
+            CancelSmartToggleReopenTimer();
+            _ = StopVoiceSessionAsync(connection, session);
+        }
+    }
+
+    private async Task ReopenMicrophoneAsync(int connection, int session, ulong generation)
     {
         GattCharacteristic? tx;
         ushort version;
@@ -1516,12 +1541,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         CancellationToken connToken;
         lock (_stateLock)
         {
-            if (_sessionState != BluetoothSessionState.Streaming ||
-                !_smartToggle.IsAwaitingReopen ||
-                _smartToggle.Generation != generation)
-            {
-                return;
-            }
+            if (!IsCurrentReopen(connection, session, generation)) return;
             tx = _txCharacteristic;
             version = _capabilities?.Version ?? 0x0100;
             codec = _capabilities?.SelectedCodec ?? 0x02;
@@ -1532,22 +1552,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         try
         {
             byte[] micOpen = ATVVProtocol.BuildMicrophoneOpen(version, codec);
-            var writeStatus = await WriteCharacteristicWithTimeoutAsync(tx, micOpen, MicOpenWriteTimeout, connToken)
+            var status = await WriteCharacteristicWithTimeoutAsync(tx, micOpen, MicOpenWriteTimeout, connToken)
                 .ConfigureAwait(false);
-            AppLogger.Info($"G9N9N smart-toggle MicrophoneOpen packet sent. Status={writeStatus}", "BluetoothManager");
-            if (writeStatus != GattCommunicationStatus.Success)
-            {
-                _smartToggle.Reset();
-                CancelSmartToggleReopenTimer();
-                _ = StopVoiceSessionAsync();
-            }
+            if (status != GattCommunicationStatus.Success)
+                AbortSmartToggleReopen(connection, session, generation, $"G9N9N reopen write failed: {status}");
         }
         catch (Exception ex)
         {
-            AppLogger.Error("Exception while reopening microphone for smart-toggle", ex, "BluetoothManager");
-            _smartToggle.Reset();
-            CancelSmartToggleReopenTimer();
-            _ = StopVoiceSessionAsync();
+            AbortSmartToggleReopen(connection, session, generation, $"G9N9N reopen write failed: {ex.Message}");
         }
     }
 
@@ -1881,62 +1893,19 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 if (ATVVProtocol.ParseAudioStart(data, out byte interaction, out byte codec, out byte sessionId, defaultCodec))
                 {
                     AppLogger.Info($"ATVV packet AudioStart (0x04): Interaction=0x{interaction:X2}, Codec=0x{codec:X2}, SessionId={sessionId}", "BluetoothManager");
-                    BluetoothSessionState lockedState;
-                    byte? lockedSessionId;
-                    lock (_stateLock)
-                    {
-                        if (capturedConnGen != _connectionGeneration) return;
-                        lockedState = _sessionState;
-                        lockedSessionId = _currentSessionId;
-                        if (lockedState == BluetoothSessionState.Idle && _smartToggle.IsActive)
-                        {
-                            _smartToggle.Reset();
-                            CancelSmartToggleReopenTimer();
-                        }
-                    }
-
-                    if (lockedState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening && IsSmartToggleEligible())
-                    {
-                        if (_smartToggle.IsAwaitingReopen)
-                        {
-                            _smartToggle.EnterHandsFreeActive();
-                            CancelSmartToggleReopenTimer();
-                            Volatile.Write(ref _lastAudioPacketTimeMs, Environment.TickCount64);
-
-                            bool alreadyStreaming;
-                            lock (_stateLock)
-                            {
-                                if (capturedConnGen != _connectionGeneration) return;
-                                _currentSessionId = sessionId;
-                                _audioStopReceived = false;
-                                Interlocked.Increment(ref _audioGeneration);
-                                alreadyStreaming = _sessionState == BluetoothSessionState.Streaming;
-                            }
-                            AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}); hands-free speech active", "BluetoothManager");
-                            if (alreadyStreaming) return;
-                        }
-                        else if (_smartToggle.ShouldStopOnRemoteAudioStart(interaction, lockedSessionId, sessionId))
-                        {
-                            _smartToggle.EnterClosing();
-                            CancelSmartToggleReopenTimer();
-                            if (!lockedSessionId.HasValue || sessionId != lockedSessionId.Value)
-                            {
-                                _ = SendClosePacketAsync(sessionId);
-                            }
-                            _ = StopVoiceSessionAsync();
-                            return;
-                        }
-                    }
-
                     // Reject non-16kHz codec (e.g. 8kHz)
                     if (codec != 0x02)
                     {
                         AppLogger.Warn($"Rejecting non-16kHz codec (0x{codec:X2}), sending MicClose", "BluetoothManager");
-                        _ = SendClosePacketAsync(sessionId);
                         TaskCompletionSource<bool>? openTcs = null;
                         lock (_stateLock)
                         {
                             if (capturedConnGen != _connectionGeneration) return;
+                            _ = SendClosePacketAsync(sessionId);
+                            _smartToggle.Reset();
+                            CancelSmartToggleReopenTimer();
+                            _sessionGeneration++;
+                            _cancelOpenPending = true;
                             openTcs = _audioStartTcs;
                             _audioStartTcs = null;
                             _audioPlayer.Stop();
@@ -1954,6 +1923,39 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         return;
                     }
 
+                    int observedSessionGeneration;
+                    lock (_stateLock)
+                    {
+                        if (capturedConnGen != _connectionGeneration) return;
+                        observedSessionGeneration = _sessionGeneration;
+                        if (_sessionState == BluetoothSessionState.Idle && _smartToggle.IsActive)
+                        {
+                            _smartToggle.Reset();
+                            CancelSmartToggleReopenTimer();
+                        }
+                        if (_sessionState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening && IsSmartToggleEligible())
+                        {
+                            if (_smartToggle.EnterHandsFreeActive().HasValue)
+                            {
+                                CancelSmartToggleReopenTimer();
+                                Volatile.Write(ref _lastAudioPacketTimeMs, Environment.TickCount64);
+                                _currentSessionId = sessionId;
+                                _audioStopReceived = false;
+                                Interlocked.Increment(ref _audioGeneration);
+                                AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}); hands-free speech active", "BluetoothManager");
+                                if (_sessionState == BluetoothSessionState.Streaming) return;
+                            }
+                            else if (_smartToggle.ShouldStopOnRemoteAudioStart(interaction, _currentSessionId, sessionId))
+                            {
+                                _smartToggle.EnterClosing();
+                                CancelSmartToggleReopenTimer();
+                                if (_currentSessionId != sessionId) _ = SendClosePacketAsync(sessionId);
+                                _ = StopVoiceSessionAsync(capturedConnGen, observedSessionGeneration);
+                                return;
+                            }
+                        }
+                    }
+
                     // Xiaomi remotes can send AudioStart directly, without a HID
                     // voice key or StartSearch. Adopt that stream instead of closing it.
                     bool wasCancelledOrEnded = false;
@@ -1962,7 +1964,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
                     lock (_stateLock)
                     {
-                        if (capturedConnGen != _connectionGeneration) return;
+                        if (capturedConnGen != _connectionGeneration || observedSessionGeneration != _sessionGeneration) return;
                         bool isStaleDuplicateSession = _lastEndedSessionId.HasValue &&
                             _lastEndedSessionId.Value == sessionId &&
                             (Environment.TickCount64 - _lastEndedSessionTimeMs) < 500;
@@ -2123,61 +2125,34 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             case ATVVProtocol.OpcodeStartSearch: // 0x08
                 AppLogger.Info("ATVV packet StartSearch (0x08) received from remote (voice key pressed)", "BluetoothManager");
-                BluetoothSessionState searchState;
                 lock (_stateLock)
                 {
                     if (capturedConnGen != _connectionGeneration) return;
-                    searchState = _sessionState;
-                    if (searchState == BluetoothSessionState.Idle && _smartToggle.IsActive)
+                    VoiceButtonPressed?.Invoke(CurrentEventAddress);
+                    if (_voiceArbiter?.Owner is { } owner && owner != this ||
+                        _sessionState == BluetoothSessionState.Draining) return;
+
+                    if (_sessionState == BluetoothSessionState.Idle && _smartToggle.IsActive)
                     {
                         _smartToggle.Reset();
                         CancelSmartToggleReopenTimer();
                     }
-                }
 
-                VoiceButtonPressed?.Invoke(CurrentEventAddress);
-                if (_voiceArbiter?.Owner is { } owner && owner != this) return;
-
-                if (searchState == BluetoothSessionState.Draining)
-                {
-                    AppLogger.Debug("Ignoring trailing StartSearch (0x08) while voice session is draining", "BluetoothManager");
-                    return;
-                }
-
-                if (searchState == BluetoothSessionState.Streaming)
-                {
                     if (IsSmartToggleEligible())
                     {
-                        if (_smartToggle.IsActive && _smartToggle.ShouldStopOnRemoteOpenRequest())
+                        if (_smartToggle.ShouldStopOnRemoteOpenRequest())
                         {
-                            AppLogger.Info("G9N9N smart-toggle voice key pressed second time; stopping hands-free session", "BluetoothManager");
+                            AppLogger.Info("G9N9N smart-toggle voice key pressed again; stopping hands-free session", "BluetoothManager");
                             _smartToggle.EnterClosing();
                             CancelSmartToggleReopenTimer();
-                            _ = StopVoiceSessionAsync();
+                            _ = StopVoiceSessionAsync(capturedConnGen, _sessionGeneration);
+                            return;
                         }
-                        else if (!_smartToggle.IsActive)
-                        {
-                            _smartToggle.BeginPhysicalPress(Environment.TickCount64);
-                        }
-                    }
-                    return;
-                }
-
-                if (IsSmartToggleEligible())
-                {
-                    if (_smartToggle.IsActive && _smartToggle.ShouldStopOnRemoteOpenRequest())
-                    {
-                        AppLogger.Info("G9N9N smart-toggle voice key pressed second time; stopping hands-free session", "BluetoothManager");
-                        _smartToggle.EnterClosing();
-                        CancelSmartToggleReopenTimer();
-                        _ = StopVoiceSessionAsync();
-                        return;
+                        if (!_smartToggle.IsActive) _smartToggle.BeginPhysicalPress(Environment.TickCount64);
                     }
 
-                    _smartToggle.BeginPhysicalPress(Environment.TickCount64);
+                    if (_sessionState == BluetoothSessionState.Idle) _ = StartVoiceSessionAsync();
                 }
-
-                _ = StartVoiceSessionAsync();
                 break;
 
             case ATVVProtocol.OpcodeAudioStop: // 0x00
@@ -2240,7 +2215,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 if (reopenGeneration is { } reopen)
                 {
                     AppLogger.Info("G9N9N physical voice key short tap; reopening for hands-free smart-toggle", "BluetoothManager");
-                    _ = ReopenMicrophoneAsync(reopen);
+                    _ = ReopenMicrophoneAsync(capturedConnGen, stopObservedSessionGeneration, reopen);
                     return;
                 }
 

@@ -534,34 +534,56 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
 
-            if (_hidReaders.ContainsKey(address) || _readyAddresses.Contains(address)) continue;
-            LogRemoteShortcutConfiguration(device);
-            var info = HidDeviceReader.FindBestDevice(address);
-            if (info == null)
-            {
-                AppLogger.Info($"HID input collection unavailable: addr=0x{address:X12}, model={device.ModelType}", "MainViewModel");
-                continue;
-            }
-            AppLogger.Info($"HID input collection selected: addr=0x{address:X12}, model={device.ModelType}, vid={info.VendorId?.ToString("X4") ?? "unavailable"}, pid={info.ProductId?.ToString("X4") ?? "unavailable"}, hidVersion={info.VersionNumber?.ToString("X4") ?? "unavailable"}, usagePage=0x{info.UsagePage:X4}, usage=0x{info.Usage:X4}, reportLengths(input/output/feature)={info.InputReportByteLength}/{info.OutputReportByteLength}/{info.FeatureReportByteLength}", "MainViewModel");
-            device.HidDevicePath = info.Path;
-            device.HidUsagePage = info.UsagePage;
-            device.HidUsage = info.Usage;
-            device.HidReportLength = info.InputReportByteLength;
-            var reader = new HidDeviceReader();
-            if (reader.Start(info.Path, info.InputReportByteLength, device.ModelType))
-            {
-                _hidReaders[address] = reader;
-                reader.ButtonEvent += (button, down) => RunOnUi(() =>
-                {
-                    if (_hidReaders.GetValueOrDefault(address) == reader)
-                        HandleDeviceButton(address, button, down, InputSource.HidReader);
-                });
-            }
-            else
-                reader.Dispose();
+            if (!_readyAddresses.Contains(address)) LogRemoteShortcutConfiguration(device);
+            EnsureHidReader(device);
         }
         _readyAddresses.Clear();
         _readyAddresses.UnionWith(addresses);
+    }
+
+    private void EnsureHidReader(RemoteDevice device, string? verifiedArrivalPath = null)
+    {
+        ulong address = device.BluetoothAddress;
+        if (_hidReaders.TryGetValue(address, out var existing))
+        {
+            if (existing.IsRunning) return;
+            RemoveHidReader(address, existing);
+        }
+
+        var info = HidDeviceReader.FindBestDevice(address);
+        if (info == null && verifiedArrivalPath != null)
+            info = HidDeviceReader.QueryDeviceInfo(verifiedArrivalPath);
+        if (info == null)
+        {
+            AppLogger.Debug($"HID input collection unavailable: addr=0x{address:X12}, model={device.ModelType}", "MainViewModel");
+            return;
+        }
+        AppLogger.Info($"HID input collection selected: addr=0x{address:X12}, model={device.ModelType}, vid={info.VendorId?.ToString("X4") ?? "unavailable"}, pid={info.ProductId?.ToString("X4") ?? "unavailable"}, hidVersion={info.VersionNumber?.ToString("X4") ?? "unavailable"}, usagePage=0x{info.UsagePage:X4}, usage=0x{info.Usage:X4}, reportLengths(input/output/feature)={info.InputReportByteLength}/{info.OutputReportByteLength}/{info.FeatureReportByteLength}", "MainViewModel");
+        device.HidDevicePath = info.Path;
+        device.HidUsagePage = info.UsagePage;
+        device.HidUsage = info.Usage;
+        device.HidReportLength = info.InputReportByteLength;
+        var reader = new HidDeviceReader();
+        _hidReaders[address] = reader;
+        reader.ButtonEvent += (button, down) => RunOnUi(() =>
+        {
+            if (_hidReaders.GetValueOrDefault(address) == reader)
+                HandleDeviceButton(address, button, down, InputSource.HidReader);
+        });
+        reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
+        if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType))
+        {
+            _hidReaders.Remove(address);
+            reader.Dispose();
+        }
+    }
+
+    private void RemoveHidReader(ulong address, HidDeviceReader reader)
+    {
+        if (_hidReaders.GetValueOrDefault(address) != reader) return;
+        _hidReaders.Remove(address);
+        reader.Dispose();
+        ResetDeviceGestures(address);
     }
 
     private void LogRemoteShortcutConfiguration(RemoteDevice device)
@@ -1554,10 +1576,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _nonTargetRawHandles.Remove(hDevice);
         _rawAddresses.Remove(hDevice);
         _rawInputReceiver.InvalidateDeviceCache(hDevice);
-        var (shouldNotify, targetAddress) = ClassifyHidArrival(hDevice, RawDevicePathResolverForTest(hDevice));
+        string? path = RawDevicePathResolverForTest(hDevice);
+        var (shouldNotify, targetAddress) = ClassifyHidArrival(hDevice, path);
         if (shouldNotify)
         {
             _bluetoothManager.NotifyHidDeviceArrival(targetAddress);
+            if (targetAddress is ulong address && path != null && _bluetoothManager.IsDeviceReady(address) &&
+                KnownRemotes().FirstOrDefault(device => device.BluetoothAddress == address) is { } remote)
+            {
+                Guid? container = _bluetoothManager.GetDeviceContainerId(address) ?? remote.ContainerId;
+                if (RawInputReceiver.EvaluateDeviceMatch(container, hDevice, path, address, requireExactIdentity: true))
+                    EnsureHidReader(remote, path);
+            }
         }
     }
 

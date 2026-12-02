@@ -97,11 +97,25 @@ public class AudioLevelMeterTests
             ResolveDeviceForTest = () => null
         };
         string? failedReason = null;
-        player.PlaybackRecoveryFailed += reason => failedReason = reason;
+        player.PlaybackRecoveryFailed += (_, reason) => failedReason = reason;
 
-        player.RunRecoveryAttempt();
+        player.RunRecoveryAttempt(player.PlaybackGeneration, null);
 
         Assert.False(string.IsNullOrWhiteSpace(failedReason));
+    }
+
+    [Fact]
+    public void WasapiAudioPlayer_StaleRecoveryDoesNotResolveNewSessionsDevice()
+    {
+        int resolutions = 0;
+        using var player = new WasapiAudioPlayer { ResolveDeviceForTest = () => { resolutions++; return null; } };
+        long oldGeneration = player.PlaybackGeneration;
+        Assert.False(player.Start());
+        Assert.Equal(1, resolutions);
+
+        player.RunRecoveryAttempt(oldGeneration, null);
+
+        Assert.Equal(1, resolutions);
     }
 
     [Fact]
@@ -112,10 +126,10 @@ public class AudioLevelMeterTests
             ResolveDeviceForTest = () => null
         };
         bool raised = false;
-        player.PlaybackRecoveryFailed += _ => raised = true;
+        player.PlaybackRecoveryFailed += (_, _) => raised = true;
 
         player.Stop();
-        player.RunRecoveryAttempt();
+        player.RunRecoveryAttempt(player.PlaybackGeneration, null);
 
         Assert.False(raised);
     }

@@ -446,10 +446,12 @@ public sealed class WasapiAudioPlayer : IDisposable
     private volatile bool _stopRequested;
     private volatile bool _disposed;
     private int _recoveryAttempts;
+    private long _playbackGeneration;
+    internal long PlaybackGeneration => Volatile.Read(ref _playbackGeneration);
 
     internal Func<MMDevice?> ResolveDeviceForTest { get; set; } = VirtualAudioAuditor.GetCableInputDevice;
 
-    public event Action<string>? PlaybackRecoveryFailed;
+    public event Action<long, string>? PlaybackRecoveryFailed;
 
     public bool IsActive
     {
@@ -474,6 +476,7 @@ public sealed class WasapiAudioPlayer : IDisposable
             if (_disposed) return false;
             if (resetRecoveryCount)
             {
+                Interlocked.Increment(ref _playbackGeneration);
                 _stopRequested = false;
                 _recoveryAttempts = 0;
             }
@@ -573,9 +576,11 @@ public sealed class WasapiAudioPlayer : IDisposable
         if (_stopRequested || _disposed) return;
 
         bool shouldRecover;
+        long generation;
         lock (_lock)
         {
-            if (!ReferenceEquals(sender, _wasapiOut)) return;
+            if (_stopRequested || _disposed || !ReferenceEquals(sender, _wasapiOut)) return;
+            generation = PlaybackGeneration;
             if (_recoveryAttempts >= MaxRecoveryAttempts)
             {
                 shouldRecover = false;
@@ -596,26 +601,34 @@ public sealed class WasapiAudioPlayer : IDisposable
             AppLogger.Warn("WASAPI playback stopped unexpectedly without exception", "WasapiAudioPlayer");
         }
 
-        VirtualAudioAuditor.ResetDeviceCache();
-
-        if (!shouldRecover)
-        {
-            PlaybackRecoveryFailed?.Invoke("虚拟音频输出流连续中断且恢复次数已耗尽");
-            return;
-        }
-
-        // Recover off the playback callback thread to avoid Dispose() self-join deadlocks
-        _ = Task.Run(RunRecoveryAttempt);
+        // Recover off the playback callback thread to avoid Dispose() self-join deadlocks.
+        _ = Task.Run(() => RunRecoveryAttempt(generation, sender, shouldRecover));
     }
 
-    internal void RunRecoveryAttempt()
+    internal void RunRecoveryAttempt(long generation, object? stoppedPlayback, bool shouldRecover = true)
     {
-        if (_disposed || _stopRequested) return;
-        AppLogger.Info("Attempting automatic WASAPI stream recovery...", "WasapiAudioPlayer");
-        if (!StartInternal(device: null, resetRecoveryCount: false) && !_disposed && !_stopRequested)
+        string reason;
+        lock (_lock)
         {
-            PlaybackRecoveryFailed?.Invoke("虚拟音频输出流自动恢复失败，请检查 VB-CABLE 设备状态");
+            if (_disposed || _stopRequested || generation != PlaybackGeneration ||
+                !ReferenceEquals(stoppedPlayback, _wasapiOut)) return;
+
+            if (shouldRecover)
+            {
+                VirtualAudioAuditor.ResetDeviceCache();
+                AppLogger.Info("Attempting automatic WASAPI stream recovery...", "WasapiAudioPlayer");
+                if (StartInternal(device: null, resetRecoveryCount: false)) return;
+                reason = "虚拟音频输出流自动恢复失败，请检查 VB-CABLE 设备状态";
+            }
+            else
+            {
+                reason = "虚拟音频输出流连续中断且恢复次数已耗尽";
+            }
         }
+
+        // The caller also validates the generation against its current voice session.
+        if (!_disposed && !_stopRequested && generation == PlaybackGeneration)
+            PlaybackRecoveryFailed?.Invoke(generation, reason);
     }
 
     public void WriteSamples(ReadOnlySpan<short> samples)
@@ -732,6 +745,7 @@ public sealed class WasapiAudioPlayer : IDisposable
         _stopRequested = true;
         lock (_lock)
         {
+            Interlocked.Increment(ref _playbackGeneration);
             _stopRequested = true;
             if (resetRecoveryCount)
             {

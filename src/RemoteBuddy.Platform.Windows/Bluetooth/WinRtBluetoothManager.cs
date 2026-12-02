@@ -211,12 +211,19 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         _watcher.Received += OnAdvertisementReceived;
     }
 
-    private void OnAudioPlayerRecoveryFailed(string reason)
+    private void OnAudioPlayerRecoveryFailed(long playbackGeneration, string reason)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        AppLogger.Error($"WASAPI playback recovery failed: {reason}", component: "BluetoothManager");
-        AudioOutputFailed?.Invoke(CurrentEventAddress, reason);
-        _ = StopVoiceSessionAsync();
+        lock (_stateLock)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || playbackGeneration != _audioPlayer.PlaybackGeneration ||
+                _sessionState is not (BluetoothSessionState.Opening or BluetoothSessionState.Streaming)) return;
+
+            int connection = _connectionGeneration;
+            int session = _sessionGeneration;
+            AppLogger.Error($"WASAPI playback recovery failed: {reason}", component: "BluetoothManager");
+            AudioOutputFailed?.Invoke(CurrentEventAddress, reason);
+            _ = StopVoiceSessionAsync(connection, session);
+        }
     }
 
     public void StartScanning()

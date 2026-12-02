@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace RemoteBuddy.Core.Diagnostics;
 
@@ -37,7 +38,7 @@ public sealed record WindowsDiagnosticSnapshot(
 
     public string BuildSummary()
     {
-        string sanitizedLogPath = SanitizePath(RuntimeLogPath);
+        string logFile = string.IsNullOrEmpty(RuntimeLogPath) ? "-" : Path.GetFileName(RuntimeLogPath.Replace('\\', '/'));
         string[] lines =
         [
             "### Remote Buddy 运行环境与诊断信息 / Runtime Diagnostics",
@@ -59,7 +60,7 @@ public sealed record WindowsDiagnosticSnapshot(
             "#### 诊断日志 / Runtime Logs",
             $"- 日志记录状态 / Logging Enabled: {(RuntimeLogEnabled ? "已开启 (Enabled)" : "已关闭 (Disabled)")}",
             $"- 日志文件状态 / Log Available: {(RuntimeLogAvailable ? $"存在 ({FormattedLogSize})" : "未找到 (Not Found)")}",
-            $"- 本地路径 / Log Path: {sanitizedLogPath}"
+            $"- 日志文件名 / Log File: {logFile}"
         ];
         return string.Join(Environment.NewLine, lines);
     }
@@ -82,7 +83,7 @@ public sealed record WindowsDiagnosticSnapshot(
         sb.AppendLine("~~~text");
         foreach (string line in lines)
         {
-            sb.AppendLine(SanitizePath(line));
+            sb.AppendLine(RedactLogLine(line));
         }
         sb.Append("~~~");
         return sb.ToString();
@@ -94,15 +95,22 @@ public sealed record WindowsDiagnosticSnapshot(
         $"remote_count={ConnectedRemoteCount} remote_model={RemoteModel} " +
         $"driver={VirtualMicrophoneStatus} etw={EtwCaptureStatus}";
 
-    public static string SanitizePath(string? text, string? userProfileDirectory = null)
+    private static readonly Regex WorkerArguments = new(
+        @"\bargs\s*[:=].*|--chromecast-worker\b.*|\bRemoteBuddy_ChromecastEtw_\w+", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
+    private static readonly Regex LocalPath = new(
+        @"(?:\b[a-z]:[\\/]|\\\\|(?<![\w:/])//[^/\s]|\b(?:HID|BTHLEDEVICE|BTHENUM|USB|SWD)\\).*",
+        RegexOptions.IgnoreCase);
+    private static readonly Regex DeviceIdentifier = new(
+        @"(?<![0-9a-f])(?:0x)?(?:[0-9a-f]{12}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![0-9a-f])",
+        RegexOptions.IgnoreCase);
+
+    private static string RedactLogLine(string line)
     {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-
-        string home = (userProfileDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (string.IsNullOrEmpty(home)) return text;
-
-        return text.Replace(home, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+        line = WorkerArguments.Replace(line, "[arguments removed]");
+        // Paths can contain spaces and punctuation. Remove the remainder of the line
+        // rather than guessing where an unquoted path or device instance ID ends.
+        line = LocalPath.Replace(line, "[local path removed]");
+        return DeviceIdentifier.Replace(line, "[device ID removed]");
     }
 
     internal static string FormatByteSize(long? bytes)

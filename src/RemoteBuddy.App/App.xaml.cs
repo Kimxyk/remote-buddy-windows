@@ -30,7 +30,7 @@ public partial class App : Application
         bool loggingEnabled = !isCaptureWorker && !noLogArg && ConfigService.ReadDiagnosticLoggingEnabled();
         AppLogger.Initialize(isEnabled: loggingEnabled);
         AppLogger.Info($"=== Application Starting (PID: {Environment.ProcessId}, app_version={AboutViewModel.ResolveAppVersion()}) ===", "App");
-        AppLogger.Info($"OS: {Environment.OSVersion}, SystemUptimeSeconds: {Environment.TickCount64 / 1000}, .NET Runtime: {Environment.Version}, Args: [{string.Join(", ", e.Args)}]", "App");
+        AppLogger.Info($"OS: {Environment.OSVersion}, SystemUptimeSeconds: {Environment.TickCount64 / 1000}, .NET Runtime: {Environment.Version}", "App");
 
         if (TryRunChromecastWorker(e.Args))
         {

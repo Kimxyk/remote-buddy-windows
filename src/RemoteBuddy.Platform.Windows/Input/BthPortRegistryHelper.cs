@@ -7,7 +7,7 @@ using RemoteBuddy.Core.Diagnostics;
 namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>
-/// Verifies and configures Windows Bluetooth driver (BthPort) registry settings
+/// Reads Windows Bluetooth driver (BthPort) registry settings
 /// required for real-time ETW event capture of Chromecast (G9N9N) button ACL frames.
 /// </summary>
 public static class BthPortRegistryHelper
@@ -16,8 +16,6 @@ public static class BthPortRegistryHelper
     private const string EtwLogSensitiveData = "EtwLogSensitiveData";
     private const string MaxEtwBytes = "MaxEtwBytes";
     private const string EtwDropLargeEvents = "EtwDropLargeEvents";
-
-    public static bool JustConfigured { get; private set; }
 
     public static bool IsConfigured()
     {
@@ -39,36 +37,6 @@ public static class BthPortRegistryHelper
         catch (Exception ex)
         {
             AppLogger.Debug($"Failed to check BthPort registry settings: {ex.Message}", "BthPortRegistryHelper");
-            return false;
-        }
-    }
-
-    public static bool TryConfigure()
-    {
-        if (IsConfigured()) return true;
-
-        try
-        {
-            using var key = Registry.LocalMachine.CreateSubKey(BthPortParametersKey, RegistryKeyPermissionCheck.ReadWriteSubTree);
-            if (key == null) return false;
-
-            key.SetValue(EtwLogSensitiveData, 1, RegistryValueKind.DWord);
-            key.SetValue(MaxEtwBytes, 1024, RegistryValueKind.DWord);
-            key.SetValue(EtwDropLargeEvents, 0, RegistryValueKind.DWord);
-            key.Flush();
-            JustConfigured = true;
-
-            AppLogger.Info("Successfully configured BthPort ETW registry parameters. Note: BthPort.sys driver applies sensitive logging upon Bluetooth adapter cycle or reboot.", "BthPortRegistryHelper");
-            return true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            AppLogger.Warn("Administrator privileges required to write BthPort registry parameters", "BthPortRegistryHelper");
-            return false;
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error("Exception configuring BthPort registry parameters", ex, "BthPortRegistryHelper");
             return false;
         }
     }

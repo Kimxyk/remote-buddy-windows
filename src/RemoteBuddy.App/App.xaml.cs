@@ -37,9 +37,11 @@ public partial class App : Application
         }
 
         var mutex = new Mutex(false, @"Local\RemoteBuddy.Windows.Main");
+        bool elevationRelaunch = Array.Exists(e.Args, arg =>
+            string.Equals(arg, BluetoothAdapterHelper.ElevationRelaunchArgument, StringComparison.OrdinalIgnoreCase));
         try
         {
-            if (!mutex.WaitOne(0))
+            if (!mutex.WaitOne(elevationRelaunch ? TimeSpan.FromSeconds(15) : TimeSpan.Zero))
             {
                 mutex.Dispose();
                 try

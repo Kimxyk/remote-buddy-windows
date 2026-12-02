@@ -44,6 +44,8 @@ public static class BluetoothAdapterHelper
         }
     }
 
+    public const string ElevationRelaunchArgument = "--elevation-relaunch";
+
     public static bool RestartAppAsAdministrator()
     {
         try
@@ -54,6 +56,7 @@ public static class BluetoothAdapterHelper
             var psi = new ProcessStartInfo
             {
                 FileName = exePath,
+                Arguments = ElevationRelaunchArgument,
                 UseShellExecute = true,
                 Verb = "runas"
             };

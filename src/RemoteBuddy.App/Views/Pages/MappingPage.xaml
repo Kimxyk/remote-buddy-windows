@@ -59,7 +59,7 @@
             </Border>
 
             <!-- Scrollable Mapping Workspace -->
-            <ScrollViewer x:Name="PageScrollViewer" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="PageScrollViewer" Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto"
                           Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
                 <StackPanel Margin="0,0,4,16">
                     <!-- Model-specific Notice -->

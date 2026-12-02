@@ -8,7 +8,7 @@
         <converters:EqualValueToBrushConverter x:Key="ActiveToolBackgroundConverter" ActiveColor="#15281C" InactiveColor="#2D2D30"/>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,0,0,24">
             <!-- Page Header -->
             <Grid Margin="0,0,0,16">

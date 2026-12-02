@@ -28,7 +28,7 @@
 
             <!-- Column 1: Button Assignment -->
             <Border Grid.Column="0" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="12" Padding="14">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="按键分配" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,4"/>
                         <TextBlock Text="先点击按键位置，再选择常用语。" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,12" TextWrapping="Wrap"/>
@@ -226,7 +226,7 @@
                         <Button Content="↓ 下移" Padding="10,5" Command="{Binding MoveDownCommand}"/>
                     </StackPanel>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
                         <ItemsControl ItemsSource="{Binding FilteredPhrases}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -272,7 +272,7 @@
 
             <!-- Column 3: Phrase Editor -->
             <Border Grid.Column="4" Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource BorderColorBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer Style="{DynamicResource PageScrollViewerStyle}" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="编辑内容" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,14"/>
 

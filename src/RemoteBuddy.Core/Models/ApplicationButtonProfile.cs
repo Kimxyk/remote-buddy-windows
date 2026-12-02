@@ -1,15 +1,50 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.IO;
+
 namespace RemoteBuddy.Core.Models;
 
 public sealed class ApplicationButtonProfile
 {
     public string ExecutablePath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Stable identity for MSIX/Store apps. Unlike the executable path it does
+    /// not contain a version directory, so mappings survive app updates.
+    /// </summary>
+    public string? PackageFamilyName { get; set; }
+
     public List<ButtonMapping> Overrides { get; set; } = [];
 
-    public bool Matches(string? path) => !string.IsNullOrEmpty(path) &&
-        string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Extracts the family name from a packaged app path such as
+    /// C:\Program Files\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0\app\ChatGPT.exe.
+    /// Used to upgrade path-based profiles saved by older versions.
+    /// </summary>
+    public static string? GetPackageFamilyNameFromPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
+        string root = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps")
+            + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
+
+        string firstSegment = path[root.Length..].Split(Path.DirectorySeparatorChar)[0];
+        return firstSegment.Contains('_') ? firstSegment : null;
+    }
+
+    public bool Matches(string? path, string? packageFamilyName = null)
+    {
+        if (!string.IsNullOrEmpty(PackageFamilyName) && !string.IsNullOrEmpty(packageFamilyName) &&
+            string.Equals(PackageFamilyName, packageFamilyName, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Keep old profiles (and non-packaged apps) working by path.
+        return !string.IsNullOrEmpty(path) &&
+            string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase);
+    }
 
     public ButtonMapping Resolve(ButtonMapping inherited) => Resolve(inherited, out _);
 
@@ -68,6 +103,7 @@ public sealed class ApplicationButtonProfile
     public ApplicationButtonProfile Clone() => new()
     {
         ExecutablePath = ExecutablePath,
+        PackageFamilyName = PackageFamilyName,
         Overrides = Overrides.Select(mapping => new ButtonMapping
         {
             Button = mapping.Button,

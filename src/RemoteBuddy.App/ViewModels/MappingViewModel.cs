@@ -469,6 +469,7 @@ public partial class MappingViewModel : ObservableObject
         _navigate = navigate;
         SyncDevicesCollection();
         _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
+        RefreshAvailableApplications();
         RefreshApplicationScopes();
         LoadMappings();
     }

@@ -75,8 +75,19 @@
                                    Foreground="{StaticResource PrimaryTextBrush}"/>
                         <ComboBox ItemsSource="{Binding ApplicationScopes}" SelectedItem="{Binding SelectedApplicationScope, Mode=TwoWay}"
                                   DisplayMemberPath="Label" MinWidth="155" MaxWidth="250" Margin="0,0,8,0"
-                                  AutomationProperties.Name="按键映射的应用范围" ToolTip="{Binding ApplicationMappingPath}"/>
-                        <Button Content="添加应用…" Click="ChooseMappingApplication" Margin="0,0,8,0" Padding="10,5"/>
+                                  AutomationProperties.Name="按键映射的应用范围" ToolTip="{Binding ApplicationMappingIdentity}"/>
+                        <ComboBox ItemsSource="{Binding AvailableApplications}"
+                                  SelectedItem="{Binding SelectedInstalledApplication, Mode=TwoWay}"
+                                  DisplayMemberPath="DisplayName" MinWidth="180" MaxWidth="240"
+                                  Margin="0,0,8,0"
+                                  ToolTip="{Binding SelectedInstalledApplication.ExecutablePath}"
+                                  AutomationProperties.Name="选择已安装应用"/>
+                        <Button Content="添加" Command="{Binding AddSelectedApplicationCommand}"
+                                Margin="0,0,8,0" Padding="10,5"/>
+                        <Button Content="浏览…" Click="ChooseMappingApplication" Margin="0,0,8,0" Padding="10,5"
+                                ToolTip="手动选择 .exe（应用不在列表时使用）"/>
+                        <Button Content="刷新" Command="{Binding RefreshApplicationsCommand}" Margin="0,0,8,0" Padding="10,5"
+                                ToolTip="重新扫描已安装应用"/>
                         <Button Content="应用浏览器预设" Command="{Binding ApplyBrowserMappingCommand}" Margin="0,0,8,0" Padding="10,5"
                                 Visibility="{Binding CanApplyBrowserMapping, Converter={StaticResource BoolToVisibilityConverter}}"/>
                         <Button Content="移除应用映射" Click="RemoveMappingApplication" Padding="10,5"
@@ -378,7 +389,18 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
-                                            <Button Content="＋ 选择应用程序 (.exe)…" Padding="10,6" Margin="0,0,0,6" Click="ChooseCustomApplication"/>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <ComboBox ItemsSource="{Binding AvailableApplications}"
+                                                          SelectedItem="{Binding SelectedCustomApplicationCandidate, Mode=TwoWay}"
+                                                          DisplayMemberPath="DisplayName" MinWidth="180" MaxWidth="240"
+                                                          Margin="0,0,8,0"
+                                                          ToolTip="{Binding SelectedCustomApplicationCandidate.ExecutablePath}"
+                                                          AutomationProperties.Name="选择目标应用程序"/>
+                                                <Button Content="添加" Command="{Binding AddSelectedCustomApplicationCommand}"
+                                                        Padding="10,6" Margin="0,0,8,0"/>
+                                                <Button Content="浏览…" Padding="10,6" Click="ChooseCustomApplication"
+                                                        ToolTip="手动选择 .exe（应用不在列表时使用）"/>
+                                            </StackPanel>
                                         </WrapPanel>
 
                                         <StackPanel Visibility="{Binding HasSelectedCustomApplication, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -412,7 +434,7 @@
                                             </DockPanel>
                                         </StackPanel>
 
-                                        <TextBlock Text="请点击“选择应用程序 (.exe)…”添加一个应用。" FontSize="12" Foreground="#FFB347"
+                                        <TextBlock Text="请从下拉框选择已安装应用，或点“浏览…”手动选择 .exe。" FontSize="12" Foreground="#FFB347"
                                                    Visibility="{Binding HasSelectedCustomApplication, Converter={StaticResource BoolToVisibilityConverter}, ConverterParameter=Inverse}"/>
                                     </StackPanel>
                                 </Border>

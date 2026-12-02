@@ -204,12 +204,23 @@ public partial class RemoteDevice : ObservableObject
     public List<ApplicationButtonProfile> ApplicationButtonProfiles { get; set; } = [];
 
     public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath) =>
-        ResolveButtonMapping(button, applicationPath, out _);
+        ResolveButtonMapping(button, applicationPath, null, out _);
 
-    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, out bool usesApplicationOverride)
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, out bool usesApplicationOverride) =>
+        ResolveButtonMapping(button, applicationPath, null, out usesApplicationOverride);
+
+    public ButtonMapping? ResolveButtonMapping(RemoteButton button, string? applicationPath, string? packageFamilyName) =>
+        ResolveButtonMapping(button, applicationPath, packageFamilyName, out _);
+
+    public ButtonMapping? ResolveButtonMapping(
+        RemoteButton button,
+        string? applicationPath,
+        string? packageFamilyName,
+        out bool usesApplicationOverride)
     {
         var inherited = Mappings?.FirstOrDefault(mapping => mapping.Button == button);
-        var profile = ApplicationButtonProfiles.FirstOrDefault(profile => profile.Matches(applicationPath));
+        var profile = ApplicationButtonProfiles.FirstOrDefault(profile =>
+            profile.Matches(applicationPath, packageFamilyName));
         usesApplicationOverride = false;
         if (profile == null) return inherited;
 

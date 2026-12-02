@@ -7,14 +7,17 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RemoteBuddy.App.Services;
 
-internal readonly record struct ForegroundApplication(uint ProcessId, string? ExecutablePath)
+internal readonly record struct ForegroundApplication(
+    uint ProcessId,
+    string? ExecutablePath,
+    string? PackageFamilyName)
 {
     public static ForegroundApplication? Capture()
     {
         nint window = GetForegroundWindow();
         if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0) return null;
 
-        return new(processId, ReadExecutablePath(processId));
+        return new(processId, ReadExecutablePath(processId), TryReadPackageFamilyName(processId));
     }
 
     public bool IsCurrentApplication()
@@ -22,8 +25,26 @@ internal readonly record struct ForegroundApplication(uint ProcessId, string? Ex
         nint window = GetForegroundWindow();
         if (window == 0 || GetWindowThreadProcessId(window, out uint processId) == 0) return false;
 
-        return processId == ProcessId || (ExecutablePath is not null &&
-            string.Equals(ExecutablePath, ReadExecutablePath(processId), StringComparison.OrdinalIgnoreCase));
+        return processId == ProcessId ||
+            (PackageFamilyName is not null &&
+             string.Equals(PackageFamilyName, TryReadPackageFamilyName(processId), StringComparison.OrdinalIgnoreCase)) ||
+            (ExecutablePath is not null &&
+             string.Equals(ExecutablePath, ReadExecutablePath(processId), StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static string? TryReadPackageFamilyName(uint processId)
+    {
+        const uint queryLimitedInformation = 0x1000;
+        using var process = OpenProcess(queryLimitedInformation, false, processId);
+        if (process.IsInvalid) return null;
+
+        uint length = 0;
+        int result = GetPackageFamilyNameLength(process.DangerousGetHandle(), ref length, IntPtr.Zero);
+        if (result != 122 || length == 0) return null; // ERROR_INSUFFICIENT_BUFFER
+
+        var name = new StringBuilder((int)length);
+        result = GetPackageFamilyName(process.DangerousGetHandle(), ref length, name);
+        return result == 0 && name.Length > 0 ? name.ToString() : null;
     }
 
     private static string? ReadExecutablePath(uint processId)
@@ -57,4 +78,10 @@ internal readonly record struct ForegroundApplication(uint ProcessId, string? Ex
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, int flags, StringBuilder path, ref int length);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetPackageFamilyName", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern int GetPackageFamilyNameLength(IntPtr process, ref uint length, IntPtr buffer);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetPackageFamilyName", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern int GetPackageFamilyName(IntPtr process, ref uint length, StringBuilder buffer);
 }

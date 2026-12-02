@@ -178,7 +178,10 @@ public class ConfigService
                 {
                     dev.ApplicationButtonProfiles ??= [];
                     foreach (var profile in dev.ApplicationButtonProfiles)
+                    {
                         profile.Overrides ??= [];
+                        profile.PackageFamilyName ??= ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
+                    }
                     if (dev.Mappings == null || dev.Mappings.Count == 0)
                     {
                         dev.Mappings = RemoteDevice.CreateDefaultMappings(dev.ModelType);

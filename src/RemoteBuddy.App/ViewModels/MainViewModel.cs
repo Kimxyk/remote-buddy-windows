@@ -272,8 +272,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return true;
             }
 
-            string? foregroundPath = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture()?.ExecutablePath;
-            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foregroundPath);
+            var foreground = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
+            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foreground?.ExecutablePath, foreground?.PackageFamilyName);
             if (menuMapping != null && HasRemappedNonContextMenuAction(menuMapping))
             {
                 return true;
@@ -1318,7 +1318,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
-        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, out bool usesApplicationOverride);
+        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out bool usesApplicationOverride);
         if (mapping != null &&
             ButtonActionCatalog.IsDirectional(button) &&
             mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)

@@ -42,20 +42,20 @@ public static class RemoteMappingLayout
     public static readonly IReadOnlyList<RemoteMappingPlacement> G9N9NPlacements =
     [
         new(RemoteButton.Up, RemoteMappingSide.Left, new Point(0.50, 0.072), 0.065),
-        new(RemoteButton.Left, RemoteMappingSide.Left, new Point(0.15, 0.185), 0.21),
-        new(RemoteButton.Back, RemoteMappingSide.Left, new Point(0.27, 0.38), 0.355),
-        new(RemoteButton.Home, RemoteMappingSide.Left, new Point(0.27, 0.505), 0.50),
-        new(RemoteButton.YouTube, RemoteMappingSide.Left, new Point(0.27, 0.625), 0.645),
-        new(RemoteButton.VolumeUp, RemoteMappingSide.Left, new Point(0.95, 0.25), 0.79),
-        new(RemoteButton.Power, RemoteMappingSide.Left, new Point(0.27, 0.74), 0.935),
+        new(RemoteButton.Left, RemoteMappingSide.Left, new Point(0.15, 0.185), 0.19),
+        new(RemoteButton.Ok, RemoteMappingSide.Left, new Point(0.50, 0.185), 0.315),
+        new(RemoteButton.Down, RemoteMappingSide.Left, new Point(0.50, 0.295), 0.44),
+        new(RemoteButton.Back, RemoteMappingSide.Left, new Point(0.27, 0.38), 0.565),
+        new(RemoteButton.Home, RemoteMappingSide.Left, new Point(0.27, 0.505), 0.69),
+        new(RemoteButton.YouTube, RemoteMappingSide.Left, new Point(0.27, 0.625), 0.815),
+        new(RemoteButton.Power, RemoteMappingSide.Left, new Point(0.27, 0.74), 0.94),
 
         new(RemoteButton.Right, RemoteMappingSide.Right, new Point(0.83, 0.185), 0.195),
-        new(RemoteButton.Ok, RemoteMappingSide.Right, new Point(0.50, 0.185), 0.32),
-        new(RemoteButton.Down, RemoteMappingSide.Right, new Point(0.50, 0.295), 0.445),
+        new(RemoteButton.VolumeUp, RemoteMappingSide.Right, new Point(0.95, 0.25), 0.32),
+        new(RemoteButton.VolumeDown, RemoteMappingSide.Right, new Point(0.95, 0.35), 0.445),
         new(RemoteButton.Mute, RemoteMappingSide.Right, new Point(0.71, 0.505), 0.57),
         new(RemoteButton.Netflix, RemoteMappingSide.Right, new Point(0.71, 0.625), 0.695),
-        new(RemoteButton.VolumeDown, RemoteMappingSide.Right, new Point(0.95, 0.30), 0.82),
-        new(RemoteButton.Input, RemoteMappingSide.Right, new Point(0.71, 0.74), 0.94)
+        new(RemoteButton.Input, RemoteMappingSide.Right, new Point(0.71, 0.74), 0.82)
     ];
 
     public static readonly IReadOnlyList<RemoteMappingPlacement> Gy3lePlacements =

@@ -165,17 +165,18 @@
 
                     <Border Background="{StaticResource CardBackgroundBrush}" Padding="14" CornerRadius="6" Margin="0,0,0,14">
                         <StackPanel>
-                            <TextBlock Text="语音键触发方式" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceKeySettingsTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                            <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceTriggerModeLabel}" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <RadioButton Content="按住说话" GroupName="VoiceTrigger" IsChecked="{Binding IsHoldToTalk}" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,20,0"/>
                                 <RadioButton Content="单击切换" GroupName="VoiceTrigger" IsChecked="{Binding IsClickToToggle}" Foreground="{StaticResource PrimaryTextBrush}"/>
                             </StackPanel>
-                            <TextBlock Text="当前语音触发快捷键：" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceShortcutLabel}" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
                             <ComboBox ItemsSource="{x:Static vm:OnboardingViewModel.VoiceShortcutOptions}"
                                       SelectedItem="{Binding SelectedShortcutOption, Mode=TwoWay}"
                                       DisplayMemberPath="Label"
                                       Width="320" HorizontalAlignment="Left" Margin="0,0,0,10"
-                                      AutomationProperties.Name="语音触发快捷键预设"/>
+                                      AutomationProperties.Name="{x:Static vm:OnboardingViewModel.VoiceShortcutLabel}"/>
                             <StackPanel Margin="0,0,0,10"
                                         Visibility="{Binding ShowShortcutEditor, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <StackPanel Orientation="Horizontal">

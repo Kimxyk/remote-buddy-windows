@@ -18,9 +18,11 @@ public sealed class ApplicationButtonProfile
     public List<ButtonMapping> Overrides { get; set; } = [];
 
     /// <summary>
-    /// Extracts the family name from a packaged app path such as
-    /// C:\Program Files\WindowsApps\OpenAI.Codex_2p2nqsd0c76g0\app\ChatGPT.exe.
-    /// Used to upgrade path-based profiles saved by older versions.
+    /// Extracts the package family name (PFN) from a packaged app path.
+    /// WindowsApps folder names are {Name}_{Version}_{Arch}__{PublisherId} (e.g.
+    /// OpenAI.Codex_26.1123.12889.0_x64__2p2nqsd0c76g0), while the PFN is
+    /// {Name}_{PublisherId} (OpenAI.Codex_2p2nqsd0c76g0). Used to upgrade
+    /// path-based profiles saved by older versions and to repair stale PFNs.
     /// </summary>
     public static string? GetPackageFamilyNameFromPath(string? path)
     {
@@ -31,8 +33,32 @@ public sealed class ApplicationButtonProfile
             + Path.DirectorySeparatorChar;
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return null;
 
-        string firstSegment = path[root.Length..].Split(Path.DirectorySeparatorChar)[0];
-        return firstSegment.Contains('_') ? firstSegment : null;
+        string folderName = path[root.Length..].Split(Path.DirectorySeparatorChar)[0];
+        return ParseWindowsAppsFolderName(folderName);
+    }
+
+    /// <summary>
+    /// Converts a WindowsApps package folder name to its PFN:
+    /// {Name}_{Version}_{Arch}__{PublisherId} -> {Name}_{PublisherId}.
+    /// </summary>
+    public static string? ParseWindowsAppsFolderName(string? folderName)
+    {
+        if (string.IsNullOrWhiteSpace(folderName)) return null;
+
+        // The double underscore separates the versioned identity from the publisher.
+        int separator = folderName.IndexOf("__", StringComparison.Ordinal);
+        if (separator <= 0) return null;
+
+        string publisherId = folderName[(separator + 2)..];
+        if (string.IsNullOrWhiteSpace(publisherId)) return null;
+
+        // Everything before the version/architecture suffix is the package name.
+        string identity = folderName[..separator];
+        int firstUnderscore = identity.IndexOf('_');
+        if (firstUnderscore <= 0) return null;
+
+        string name = identity[..firstUnderscore];
+        return $"{name}_{publisherId}";
     }
 
     /// <summary>

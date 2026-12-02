@@ -3,8 +3,11 @@
 
 using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.Win32;
+using RemoteBuddy.Core.Models;
 using Windows.Management.Deployment;
 
 namespace RemoteBuddy.App.Services;
@@ -46,8 +49,10 @@ internal static class InstalledApplicationCatalog
 
         var result = byPath.Values
             .Where(app => !string.IsNullOrWhiteSpace(app.DisplayName) && IsExecutableAvailable(app))
-            .OrderBy(app => app.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
+        MergeApplicationFamilies(result);
+        result.Sort((left, right) => string.Compare(
+            left.DisplayName, right.DisplayName, StringComparison.CurrentCultureIgnoreCase));
 
         lock (CacheLock)
         {
@@ -69,6 +74,53 @@ internal static class InstalledApplicationCatalog
         "MSIX" or "进程" => true,
         _ => File.Exists(app.ExecutablePath)
     };
+
+    /// <summary>
+    /// A single app can surface twice: the registry uninstall entry points at a
+    /// launcher in the install root (WorkBuddy.exe) while the running process
+    /// points at the versioned real executable (versions\5.12.2\WorkBuddy-app.exe).
+    /// Only the latter ever becomes the foreground window, so keep it and drop
+    /// the launcher when both describe the same app family.
+    /// </summary>
+    internal static void MergeApplicationFamilies(List<InstalledApplication> apps)
+    {
+        for (int i = apps.Count - 1; i >= 0; i--)
+        {
+            var launcher = apps[i];
+            if (launcher.Source == "进程") continue;
+
+            string? launcherDir = Path.GetDirectoryName(launcher.ExecutablePath);
+            if (string.IsNullOrWhiteSpace(launcherDir)) continue;
+
+            foreach (var running in apps.Where(a => a.Source == "进程").ToList())
+            {
+                string? runningDir = Path.GetDirectoryName(running.ExecutablePath);
+                if (string.IsNullOrWhiteSpace(runningDir)) continue;
+
+                bool sameTree = runningDir.StartsWith(launcherDir + Path.DirectorySeparatorChar,
+                    StringComparison.OrdinalIgnoreCase);
+                if (!sameTree || !string.Equals(NormalizeAppName(launcher.DisplayName),
+                        NormalizeAppName(running.DisplayName), StringComparison.OrdinalIgnoreCase)) continue;
+
+                apps.RemoveAt(i);
+                break;
+            }
+        }
+    }
+
+    private static string NormalizeAppName(string displayName)
+    {
+        // Drop version numbers and the app/launcher suffixes used by Electron-style
+        // installers so "WorkBuddy 5.12.2" and "WorkBuddy-app" compare equal.
+        string value = Regex.Replace(displayName, @"\s*v?\d+(?:\.\d+)*", string.Empty,
+            RegexOptions.IgnoreCase);
+        value = Regex.Replace(value, @"[-_\s]+(app|launcher)$", string.Empty, RegexOptions.IgnoreCase);
+
+        var normalized = new StringBuilder(value.Length);
+        foreach (char c in value)
+            if (char.IsLetterOrDigit(c)) normalized.Append(char.ToLowerInvariant(c));
+        return normalized.ToString();
+    }
 
     private static void Add(Dictionary<string, InstalledApplication> target, InstalledApplication app)
     {
@@ -213,9 +265,9 @@ internal static class InstalledApplicationCatalog
             + Path.DirectorySeparatorChar;
         if (normalized.StartsWith(windowsAppsRoot, StringComparison.OrdinalIgnoreCase))
         {
-            string firstSegment = normalized[windowsAppsRoot.Length..]
+            string folderName = normalized[windowsAppsRoot.Length..]
                 .Split(Path.DirectorySeparatorChar)[0];
-            if (firstSegment.Contains('_')) return firstSegment;
+            return ApplicationButtonProfile.ParseWindowsAppsFolderName(folderName);
         }
 
         foreach (var process in Process.GetProcesses())

@@ -20,10 +20,13 @@ public class ConfigService
     private readonly object _lock = new();
     private readonly string _configFilePath;
     private readonly string _backupFilePath;
+    private bool _hasSaveFailure;
 
     public string ConfigFilePath => _configFilePath;
 
     public AppConfig Current { get; private set; }
+    public bool HasSaveFailure => Volatile.Read(ref _hasSaveFailure);
+    public event Action? SaveFailureChanged;
 
     public ConfigService(string? customPath = null)
     {
@@ -89,62 +92,69 @@ public class ConfigService
 
     public AppConfig Load()
     {
+        AppConfig config;
+        bool saveFailureChanged;
         lock (_lock)
         {
-            bool hasMain = File.Exists(_configFilePath);
-            if (hasMain && TryLoadFile(_configFilePath, out var config))
+            config = LoadLocked(out saveFailureChanged);
+        }
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return config;
+    }
+
+    private AppConfig LoadLocked(out bool saveFailureChanged)
+    {
+        saveFailureChanged = false;
+        bool hasMain = File.Exists(_configFilePath);
+        if (hasMain && TryLoadFile(_configFilePath, out var config))
+        {
+            Current = config;
+            AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
+            return Current;
+        }
+
+        // If main file exists but failed to load, quarantine it immediately
+        // so subsequent saves or backups do not overwrite valid backups with corrupted data
+        if (hasMain)
+        {
+            string corruptPath = _configFilePath + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
+            try
             {
-                Current = config;
-                AppLogger.Info($"Configuration loaded from {_configFilePath}. Devices: {Current.Devices.Count}, Selected: {Current.SelectedDeviceId ?? "none"}", "ConfigService");
+                File.Move(_configFilePath, corruptPath, overwrite: true);
+                AppLogger.Warn($"Preserved corrupt config file as {corruptPath}", "ConfigService");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"Could not move corrupt config file: {ex.Message}", "ConfigService");
+            }
+        }
+
+        // Fallback to backup if main file was corrupt or missing
+        if (File.Exists(_backupFilePath))
+        {
+            if (TryLoadFile(_backupFilePath, out var backupConfig))
+            {
+                AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
+                Current = backupConfig;
+                SaveLocked(out saveFailureChanged);
                 return Current;
             }
 
-            // If main file exists but failed to load, quarantine it immediately
-            // so subsequent saves or backups do not overwrite valid backups with corrupted data
-            if (hasMain)
+            string corruptBackup = _backupFilePath + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
+            try
             {
-                string corruptPath = _configFilePath + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
-                try
-                {
-                    File.Move(_configFilePath, corruptPath, overwrite: true);
-                    AppLogger.Warn($"Preserved corrupt config file as {corruptPath}", "ConfigService");
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Warn($"Could not move corrupt config file: {ex.Message}", "ConfigService");
-                }
+                File.Move(_backupFilePath, corruptBackup, overwrite: true);
+                AppLogger.Warn($"Preserved corrupt backup file as {corruptBackup}", "ConfigService");
             }
-
-            // Fallback to backup if main file was corrupt or missing
-            if (File.Exists(_backupFilePath))
+            catch (Exception ex)
             {
-                if (TryLoadFile(_backupFilePath, out var backupConfig))
-                {
-                    AppLogger.Warn($"Configuration restored from backup {_backupFilePath}", "ConfigService");
-                    Current = backupConfig;
-                    // Re-persist clean state to restore main config.json
-                    Save();
-                    return Current;
-                }
-                else
-                {
-                    string corruptBackup = _backupFilePath + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
-                    try
-                    {
-                        File.Move(_backupFilePath, corruptBackup, overwrite: true);
-                        AppLogger.Warn($"Preserved corrupt backup file as {corruptBackup}", "ConfigService");
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Warn($"Could not move corrupt backup file: {ex.Message}", "ConfigService");
-                    }
-                }
+                AppLogger.Warn($"Could not move corrupt backup file: {ex.Message}", "ConfigService");
             }
-
-            Current = new AppConfig();
-            AppLogger.Info($"Initialized default configuration for {_configFilePath}", "ConfigService");
-            return Current;
         }
+
+        Current = new AppConfig();
+        AppLogger.Info($"Initialized default configuration for {_configFilePath}", "ConfigService");
+        return Current;
     }
 
     private static bool TryLoadFile(string path, out AppConfig config)
@@ -257,6 +267,8 @@ public class ConfigService
     public RemoteDevice UpsertDevice(RemoteDevice device, bool select = true, bool save = true)
     {
         ArgumentNullException.ThrowIfNull(device);
+        RemoteDevice canonical;
+        bool saveFailureChanged = false;
         lock (_lock)
         {
             if (string.IsNullOrEmpty(device.Id))
@@ -267,7 +279,6 @@ public class ConfigService
             }
 
             var existing = Current.Devices.FirstOrDefault(d => d.MatchesPhysicalDevice(device));
-            RemoteDevice canonical;
             if (existing != null)
             {
                 if (!string.IsNullOrWhiteSpace(device.Name)) existing.Name = device.Name;
@@ -307,40 +318,56 @@ public class ConfigService
             }
             if (save)
             {
-                SaveLocked();
+                SaveLocked(out saveFailureChanged);
             }
-            return canonical;
         }
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return canonical;
     }
 
     public void Update(Action<AppConfig> mutator, bool save = true)
     {
         ArgumentNullException.ThrowIfNull(mutator);
+        bool saveFailureChanged = false;
         lock (_lock)
         {
             mutator(Current);
             if (save)
             {
-                SaveLocked();
+                SaveLocked(out saveFailureChanged);
             }
         }
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
     }
 
     public bool Save()
     {
+        bool succeeded;
+        bool saveFailureChanged;
         lock (_lock)
         {
-            return SaveLocked();
+            succeeded = SaveLocked(out saveFailureChanged);
         }
+        if (saveFailureChanged) SaveFailureChanged?.Invoke();
+        return succeeded;
     }
 
-    private bool SaveLocked()
+    private bool SaveLocked(out bool saveFailureChanged)
     {
-        var snapshot = CreateSnapshot(Current);
+        bool succeeded = TryWriteSnapshotLocked();
+        bool hasFailure = !succeeded;
+        saveFailureChanged = _hasSaveFailure != hasFailure;
+        Volatile.Write(ref _hasSaveFailure, hasFailure);
+        return succeeded;
+    }
+
+    private bool TryWriteSnapshotLocked()
+    {
         string tempFile = _configFilePath + $".{Guid.NewGuid():N}.tmp";
         bool cleanupNeeded = true;
         try
         {
+            var snapshot = CreateSnapshot(Current);
             string? dir = Path.GetDirectoryName(_configFilePath);
             if (!string.IsNullOrEmpty(dir))
             {

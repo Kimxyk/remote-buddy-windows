@@ -11,6 +11,16 @@
         MinHeight="640" MinWidth="920"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource PrimaryBackgroundBrush}">
+    <Window.Resources>
+        <Style x:Key="WarningBannerStyle" TargetType="Border">
+            <Setter Property="Background" Value="#3D2E18"/>
+            <Setter Property="BorderBrush" Value="#8A5A1A"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="230"/>
@@ -92,7 +102,17 @@
 
         <!-- Main Content Area -->
         <DockPanel Grid.Column="1" Margin="26">
-            <Border DockPanel.Dock="Top" Background="#3D2E18" BorderBrush="#8A5A1A" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,16"
+            <Border DockPanel.Dock="Top" Style="{StaticResource WarningBannerStyle}"
+                    Visibility="{Binding HasSettingsSaveFailure, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="重试保存" Padding="10,4" VerticalAlignment="Center"
+                            Background="#8A5A1A" BorderBrush="#B87A28" Foreground="#FFFFFF"
+                            Command="{Binding RetrySettingsSaveCommand}"/>
+                    <TextBlock Text="设置保存失败。更改目前只在本次运行中生效。" Foreground="#FFD480" FontSize="13"
+                               VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                </DockPanel>
+            </Border>
+            <Border DockPanel.Dock="Top" Style="{StaticResource WarningBannerStyle}"
                     Visibility="{Binding HasWarningBanner, Converter={StaticResource BoolToVisibilityConverter}}">
                 <Grid>
                     <Grid.ColumnDefinitions>

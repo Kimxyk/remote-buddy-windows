@@ -140,6 +140,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private string _warningBannerActionText = string.Empty;
 
     public bool HasWarningBanner => !string.IsNullOrEmpty(WarningBannerMessage);
+    public bool HasSettingsSaveFailure => _configService.HasSaveFailure;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(EtwIndicatorText))]
@@ -353,7 +354,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _chromecastButtonReceiver.SourceBound += OnEtwSourceBound;
         _chromecastButtonReceiver.UnexpectedDisconnect += OnEtwUnexpectedDisconnect;
         _chromecastButtonReceiver.StatusChanged += OnEtwStatusChanged;
+        _configService.SaveFailureChanged += OnSettingsSaveFailureChanged;
     }
+
+    private void OnSettingsSaveFailureChanged() => RunOnUi(() => OnPropertyChanged(nameof(HasSettingsSaveFailure)));
+
+    [RelayCommand]
+    private void RetrySettingsSave() => _configService.Save();
 
     private void OnDevicesChanged()
     {
@@ -1854,6 +1861,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _configService.SaveFailureChanged -= OnSettingsSaveFailureChanged;
         _bluetoothManager.ConnectionStatusChanged -= OnConnectionStatusChanged;
         _bluetoothManager.AudioLevelChanged -= OnAudioLevelChanged;
         _bluetoothManager.VoiceSessionStarted -= OnVoiceSessionStarted;

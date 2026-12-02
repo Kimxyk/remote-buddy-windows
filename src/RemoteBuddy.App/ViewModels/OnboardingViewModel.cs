@@ -132,6 +132,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     };
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     private int _currentStep = 1;
 
     [ObservableProperty]
@@ -183,6 +184,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private RemoteDevice? _selectedDevice;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     private bool _isDeviceConnected = false;
 
     [ObservableProperty]
@@ -192,6 +194,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private string _lastPressedButtonName = "尚未检测到按键";
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SkipOrdinaryButtonTestCommand))]
     private bool _hasButtonTested = false;
 
     [ObservableProperty]
@@ -216,11 +219,9 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     public void NotifyTruncatedPacketDetected()
     {
         if (CurrentWizardStep != WizardStep.ButtonTest || !IsDeviceConnected ||
-            !IsTestingChromecast || TruncationWarningMessage.Length > 0) return;
+            !IsTestingChromecast || HasButtonTested || TruncationWarningMessage.Length > 0) return;
 
         LastPressedButtonName = "检测到普通按键活动";
-        HasButtonTested = true;
-        ValidationError = string.Empty;
         TruncationWarningMessage = "已确认选中的遥控器发来了普通按键报文。Windows 未提供键码，暂时无法显示键名或执行该键的映射。如果刚启用蓝牙详细日志，请重启 Windows，重新连接遥控器后再测试。";
         OnPropertyChanged(nameof(TruncationWarningVisibility));
     }
@@ -813,11 +814,15 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (CurrentWizardStep != WizardStep.ButtonTest || button == RemoteButton.None) return;
         if (IsTestingChromecast && !IsDeviceConnected) return;
 
+        if (button == RemoteButton.Voice)
+        {
+            if (!HasButtonTested) LastPressedButtonName = "已识别语音键，等待普通按键";
+            return;
+        }
+
         LastPressedButtonName = $"已按下: {GetButtonFriendlyName(button)}";
         HasButtonTested = true;
         ValidationError = string.Empty;
-
-        if (IsTestingChromecast && button == RemoteButton.Voice) return;
 
         TruncationWarningMessage = string.Empty;
         RestartBluetoothStatusText = string.Empty;
@@ -964,7 +969,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             case WizardStep.ButtonTest:
                 if (!HasButtonTested)
                 {
-                    ValidationError = "请在遥控器上按一个方向键、OK 或语音键，确认收到响应。";
+                    ValidationError = "请按方向键或 OK，或选择跳过普通按键测试。";
                     return;
                 }
                 break;
@@ -1015,6 +1020,23 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 break;
         }
 
+        AdvanceStep();
+    }
+
+    private bool CanSkipOrdinaryButtonTest() =>
+        CurrentWizardStep == WizardStep.ButtonTest && IsDeviceConnected && !HasButtonTested;
+
+    [RelayCommand(CanExecute = nameof(CanSkipOrdinaryButtonTest))]
+    private void SkipOrdinaryButtonTest()
+    {
+        if (!CanSkipOrdinaryButtonTest()) return;
+        AppLogger.Info("Ordinary button verification skipped by user", "OnboardingViewModel");
+        ValidationError = string.Empty;
+        AdvanceStep();
+    }
+
+    private void AdvanceStep()
+    {
         if (CurrentStep < TotalSteps)
         {
             AppLogger.Info($"Wizard progressing from Step {CurrentStep} to {CurrentStep + 1} ({CurrentWizardStep})", "OnboardingViewModel");

@@ -976,8 +976,8 @@ public class MainViewModelTests
 
             bt.RaiseVoiceButtonPressed(remoteB);
 
-            Assert.True(onboarding.HasButtonTested);
-            Assert.Contains("语音键", onboarding.LastPressedButtonName);
+            Assert.False(onboarding.HasButtonTested);
+            Assert.Contains("已识别语音键", onboarding.LastPressedButtonName);
         }
         finally
         {

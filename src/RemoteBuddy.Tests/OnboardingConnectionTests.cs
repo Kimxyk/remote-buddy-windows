@@ -149,16 +149,20 @@ public class OnboardingConnectionTests
         using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 4, IsDeviceConnected = true };
 
         vm.NotifyButtonPressed(RemoteButton.Voice);
-        Assert.Equal("已按下: 语音键", vm.LastPressedButtonName);
-        Assert.True(vm.HasButtonTested);
+        Assert.Contains("已识别语音键", vm.LastPressedButtonName);
+        Assert.False(vm.HasButtonTested);
+        vm.NextStep();
+        Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
 
         vm.NotifyTruncatedPacketDetected();
-        Assert.True(vm.HasButtonTested);
+        Assert.False(vm.HasButtonTested);
+        vm.NextStep();
+        Assert.Equal(WizardStep.ButtonTest, vm.CurrentWizardStep);
         Assert.Equal("检测到普通按键活动", vm.LastPressedButtonName);
         Assert.Contains("未提供键码", vm.TruncationWarningMessage);
 
         vm.NotifyButtonPressed(RemoteButton.Voice);
-        Assert.Equal("已按下: 语音键", vm.LastPressedButtonName);
+        Assert.Contains("已识别语音键", vm.LastPressedButtonName);
         Assert.Contains("未提供键码", vm.TruncationWarningMessage);
 
         vm.NotifyButtonPressed(RemoteButton.Left);
@@ -166,15 +170,18 @@ public class OnboardingConnectionTests
         Assert.Empty(vm.TruncationWarningMessage);
 
         vm.NotifyButtonPressed(RemoteButton.Voice);
-        Assert.Equal("已按下: 语音键", vm.LastPressedButtonName);
+        Assert.Contains("方向左键", vm.LastPressedButtonName);
         Assert.True(vm.HasButtonTested);
+        Assert.False(vm.SkipOrdinaryButtonTestCommand.CanExecute(null));
         vm.NextStep();
         Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
 
         vm.PreviousStep();
-        vm.NotifyButtonPressed(RemoteButton.Voice);
-        vm.NextStep();
+        Assert.False(vm.HasButtonTested);
+        Assert.True(vm.SkipOrdinaryButtonTestCommand.CanExecute(null));
+        vm.SkipOrdinaryButtonTestCommand.Execute(null);
         Assert.Equal(WizardStep.AudioTest, vm.CurrentWizardStep);
+        Assert.False(vm.HasButtonTested);
     }
 
     private static ConfigService CreateConfig()

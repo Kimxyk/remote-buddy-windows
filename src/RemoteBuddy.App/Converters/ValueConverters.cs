@@ -5,24 +5,16 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
+using RemoteBuddy.App.Resources;
 using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.Converters;
 
 public sealed class BoolToBrushConverter : IValueConverter
 {
-    private static readonly SolidColorBrush ConnectedBrush = new(Color.FromRgb(0, 204, 102));
-    private static readonly SolidColorBrush DisconnectedBrush = new(Color.FromRgb(102, 102, 102));
-
-    static BoolToBrushConverter()
-    {
-        ConnectedBrush.Freeze();
-        DisconnectedBrush.Freeze();
-    }
-
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return value is true ? ConnectedBrush : DisconnectedBrush;
+        return value is true ? UiTheme.Brush("#00CC66") : UiTheme.Brush("#666666");
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -33,18 +25,9 @@ public sealed class BoolToBrushConverter : IValueConverter
 
 public sealed class BoolToConfiguredBrushConverter : IValueConverter
 {
-    private static readonly SolidColorBrush ConfiguredBrush = new(Color.FromRgb(0x4D, 0xA6, 0xFF));
-    private static readonly SolidColorBrush UnconfiguredBrush = new(Color.FromRgb(0x88, 0x88, 0x88));
-
-    static BoolToConfiguredBrushConverter()
-    {
-        ConfiguredBrush.Freeze();
-        UnconfiguredBrush.Freeze();
-    }
-
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        return value is true ? ConfiguredBrush : UnconfiguredBrush;
+        return value is true ? UiTheme.Brush("#4DA6FF") : UiTheme.Brush("#888888");
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();
@@ -125,14 +108,19 @@ public sealed class EqualValueToVisibilityConverter : IValueConverter
 }
 public sealed class EqualValueToBrushConverter : IValueConverter
 {
-    public Brush ActiveBrush { get; set; } = new SolidColorBrush(Color.FromRgb(0, 122, 204));
-    public Brush InactiveBrush { get; set; } = new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x42));
+    public string? ActiveColor { get; set; }
+    public string? InactiveColor { get; set; }
+
+    public Brush ActiveBrush { get; set; } = UiTheme.Brush("#1B3C5E");
+    public Brush InactiveBrush { get; set; } = UiTheme.Brush("#3E3E42");
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         string? valStr = value?.ToString();
         string? paramStr = parameter?.ToString();
-        return string.Equals(valStr, paramStr, StringComparison.OrdinalIgnoreCase) ? ActiveBrush : InactiveBrush;
+        bool active = string.Equals(valStr, paramStr, StringComparison.OrdinalIgnoreCase);
+        string? color = active ? ActiveColor : InactiveColor;
+        return color != null ? UiTheme.Brush(color) : active ? ActiveBrush : InactiveBrush;
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();

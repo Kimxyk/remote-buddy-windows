@@ -85,6 +85,21 @@ public partial class MappingViewModel
     private bool _refreshingApplicationScopes;
     private ApplicationButtonProfile? ActiveApplicationProfile => SelectedApplicationScope?.Profile;
     public bool IsApplicationMapping => ActiveApplicationProfile != null;
+
+    internal bool DiffersFromDefaultMapping(RemoteButton button, ButtonTrigger trigger)
+    {
+        if (SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile ||
+            IsNativeKeyboardPassthrough(button)) return false;
+
+        var inherited = device.Mappings?.FirstOrDefault(mapping => mapping.Button == button)
+            ?? new ButtonMapping { Button = button };
+        var resolved = profile.Resolve(inherited);
+        var action = resolved.GetEffectiveAction(trigger);
+        var baseAction = inherited.GetEffectiveAction(trigger);
+        return !action.Equals(baseAction) ||
+            (action.Action == ButtonAction.RepeatSingleClick &&
+             !resolved.GetEffectiveAction(ButtonTrigger.SingleClick).Equals(inherited.GetEffectiveAction(ButtonTrigger.SingleClick)));
+    }
     public string RestoreEditingActionLabel => IsApplicationMapping ? "继承通用动作" : "恢复此项默认";
     public string? ApplicationMappingPath => ActiveApplicationProfile?.ExecutablePath;
 

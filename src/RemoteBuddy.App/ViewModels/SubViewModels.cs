@@ -888,6 +888,20 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     private readonly Action<string> _navigate;
     private readonly Action<ulong, bool, string> _connectionChangedHandler;
 
+    public ColorMode ColorMode
+    {
+        get => _config.Current.ColorMode;
+        set
+        {
+            if (!Enum.IsDefined(value) || value == ColorMode) return;
+            _config.Update(config => config.ColorMode = value);
+            OnPropertyChanged();
+            ColorModeChanged?.Invoke();
+        }
+    }
+
+    internal event Action? ColorModeChanged;
+
     private bool _launchAtStartup;
     public bool LaunchAtStartup
     {

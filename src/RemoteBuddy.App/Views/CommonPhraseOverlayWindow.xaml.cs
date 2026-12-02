@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using RemoteBuddy.App.Resources;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
@@ -108,9 +109,9 @@ public partial class CommonPhraseOverlayWindow : Window
                 {
                     Tag = btn,
                     Padding = new Thickness(8, 6, 8, 6),
-                    Background = new SolidColorBrush(Color.FromRgb(0x28, 0x2B, 0x32)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF)),
-                    Foreground = Brushes.White
+                    Background = UiTheme.Brush("#282B32"),
+                    BorderBrush = UiTheme.Brush("#38FFFFFF"),
+                    Foreground = UiTheme.Brush("#FFFFFF")
                 };
                 button.Click += OnButtonClick;
 
@@ -126,7 +127,7 @@ public partial class CommonPhraseOverlayWindow : Window
                 {
                     Text = store.GetPhrase(btn)?.Label ?? "未分配",
                     FontSize = 11.5,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xD0, 0xD5, 0xDF)),
+                    Foreground = UiTheme.Brush("#D0D5DF"),
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     MaxWidth = 110,
                     HorizontalAlignment = HorizontalAlignment.Center

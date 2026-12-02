@@ -171,6 +171,7 @@ public class ConfigService
             var parsed = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
             if (parsed != null)
             {
+                if (!Enum.IsDefined(parsed.ColorMode)) parsed.ColorMode = ColorMode.System;
                 parsed.InputTool ??= new();
                 parsed.CustomApplications ??= new();
                 parsed.Devices = DeduplicateDevices(parsed.Devices ?? new(), parsed.SelectedDeviceId);
@@ -489,6 +490,7 @@ public class ConfigService
         {
             Version = source.Version,
             Language = source.Language,
+            ColorMode = source.ColorMode,
             LaunchAtStartup = source.LaunchAtStartup,
             MinimizeToTrayOnClose = source.MinimizeToTrayOnClose,
             ReceiveUpdateNotifications = source.ReceiveUpdateNotifications,

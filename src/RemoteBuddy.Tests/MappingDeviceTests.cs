@@ -33,8 +33,11 @@ public class MappingDeviceTests
             var vm = new MappingViewModel(config);
             vm.SelectedApplicationScope = vm.ApplicationScopes.Single(scope => ReferenceEquals(scope.Profile, profile));
 
+            Assert.False(vm.DiffersFromDefaultMapping(RemoteButton.Left, ButtonTrigger.SingleClick));
             vm.ApplyBrowserMapping();
 
+            Assert.True(vm.DiffersFromDefaultMapping(RemoteButton.Left, ButtonTrigger.SingleClick));
+            Assert.False(vm.DiffersFromDefaultMapping(RemoteButton.Home, ButtonTrigger.SingleClick));
             Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.Left, ButtonTrigger.SingleClick).Action);
             Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).Action);
             Assert.False(profile.OverridesTrigger(RemoteButton.Left, ButtonTrigger.LongPress));
@@ -49,6 +52,10 @@ public class MappingDeviceTests
 
             Assert.Equal("Alt+Left", vm.GetConfiguredAction(RemoteButton.Left, ButtonTrigger.SingleClick).Shortcut);
             Assert.Equal(ButtonAction.ArrowLeft, inherited.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+            Assert.True(vm.DiffersFromDefaultMapping(RemoteButton.Left, ButtonTrigger.SingleClick));
+
+            vm.SelectedApplicationScope = vm.ApplicationScopes.Single(scope => scope.Profile == null);
+            Assert.False(vm.DiffersFromDefaultMapping(RemoteButton.Left, ButtonTrigger.SingleClick));
         }
         finally
         {

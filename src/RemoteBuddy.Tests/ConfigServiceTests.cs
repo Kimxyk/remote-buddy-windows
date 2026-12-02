@@ -9,6 +9,38 @@ namespace RemoteBuddy.Tests;
 
 public class ConfigServiceTests : IDisposable
 {
+    [Theory]
+    [InlineData(ColorMode.System)]
+    [InlineData(ColorMode.Light)]
+    [InlineData(ColorMode.Dark)]
+    public void ColorModeDefaultsToSystemAndPersistsAcrossLoad(ColorMode selected)
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"remote-buddy-color-mode-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(file, "{}");
+            var config = new ConfigService(file);
+            Assert.Equal(ColorMode.System, config.Current.ColorMode);
+            config.Update(value => value.ColorMode = selected);
+            Assert.Equal(selected, new ConfigService(file).Current.ColorMode);
+        }
+        finally
+        {
+            File.Delete(file);
+            File.Delete(file + ".bak");
+        }
+    }
+
+    [Theory]
+    [InlineData(ColorMode.System, true, true)]
+    [InlineData(ColorMode.System, false, false)]
+    [InlineData(ColorMode.Light, false, true)]
+    [InlineData(ColorMode.Dark, true, false)]
+    public void ResolveColorModeUsesSystemOnlyForSystemPreference(ColorMode selected, bool systemLight, bool expected)
+    {
+        Assert.Equal(expected, RemoteBuddy.App.Resources.UiTheme.ResolveLight(selected, systemLight));
+    }
+
     private readonly string _tempDir;
 
     public ConfigServiceTests()

@@ -115,5 +115,6 @@ jobs:
             gh release create "$RELEASE_TAG" release/* \
               --target "${{ github.sha }}" \
               --title "Remote Buddy (Windows) $RELEASE_TAG" \
+              --generate-notes \
               --notes "Remote Buddy for Windows automated release $RELEASE_TAG."
           fi

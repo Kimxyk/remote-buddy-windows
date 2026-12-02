@@ -431,6 +431,8 @@ public class ConfigService
             MinimizeToTrayOnClose = source.MinimizeToTrayOnClose,
             ReceiveUpdateNotifications = source.ReceiveUpdateNotifications,
             DiagnosticLoggingEnabled = source.DiagnosticLoggingEnabled,
+            HideAllActionFeedback = source.HideAllActionFeedback,
+            HideSuccessActionFeedback = source.HideSuccessActionFeedback,
             HasCompletedOnboarding = source.HasCompletedOnboarding,
             HasSkippedOnboarding = source.HasSkippedOnboarding,
             VoiceAutoStopMinutes = source.VoiceAutoStopMinutes,

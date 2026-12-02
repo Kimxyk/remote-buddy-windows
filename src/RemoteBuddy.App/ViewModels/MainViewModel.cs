@@ -35,6 +35,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private ulong _voiceKeyGuardOwnerAddress;
 
     internal Func<bool> IsAdministratorForTest { get; set; } = BluetoothAdapterHelper.IsAdministrator;
+    internal Func<string, bool> SendShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
+    internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
+    internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
+    internal ActionFeedbackCenter ActionFeedbackCenter { get; }
     internal IUsbKeyboardSender UsbKeyboardForTest
     {
         get => _usbKeyboard;
@@ -308,6 +312,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _executeMappingOverride = executeMapping;
         _configService = configService;
         _bluetoothManager = bluetoothManager;
+        ActionFeedbackCenter = new ActionFeedbackCenter(
+            hideAllFeedback: () => _configService.Current.HideAllActionFeedback,
+            hideSuccessFeedback: () => _configService.Current.HideSuccessActionFeedback);
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
         _voiceKeyGuard = new RemoteVoiceKeyGuard(() =>
@@ -429,14 +436,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         switch (_activeWarningKind)
         {
             case WarningKind.UsbKeyboard:
-                if (BluetoothAdapterHelper.RestartAppAsAdministrator())
-                {
-                    if (System.Windows.Application.Current?.MainWindow is Views.MainWindow mw)
-                    {
-                        mw.IsExplicitExit = true;
-                    }
-                    System.Windows.Application.Current?.Shutdown();
-                }
+                RestartAsAdministrator();
                 break;
             case WarningKind.Audio:
                 Navigate("Permissions");
@@ -444,6 +444,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case WarningKind.Etw:
                 RetryEtwCapture();
                 break;
+        }
+    }
+
+    private void RestartAsAdministrator()
+    {
+        if (RestartAsAdministratorForTest())
+        {
+            if (System.Windows.Application.Current?.MainWindow is Views.MainWindow mw)
+            {
+                mw.IsExplicitExit = true;
+            }
+            System.Windows.Application.Current?.Shutdown();
         }
     }
 
@@ -1493,10 +1505,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             string message = administrator
                 ? "USB/IP 虚拟键盘未能发送语音快捷键。请检查驱动状态或快捷键格式，然后重试。"
-                : "发送语音快捷键需要管理员权限来运行 USB/IP 虚拟键盘。";
+                : "操作失败，发送语音快捷键可能需要以管理员身份运行 Remote Buddy（USB/IP 虚拟键盘需要管理员权限）。";
             _activeWarningKind = WarningKind.UsbKeyboard;
             WarningBannerMessage = message;
             WarningBannerActionText = administrator ? string.Empty : "以管理员身份重启";
+            ActionFeedbackCenter.RecordFailure(
+                actionId: "voice_shortcut",
+                actionName: "语音输入",
+                reason: message,
+                recoveryActionText: administrator ? null : "以管理员身份重启",
+                recoveryAction: administrator ? null : RestartAsAdministrator);
             return (false, message);
         }
         else if (_activeWarningKind == WarningKind.UsbKeyboard)
@@ -1513,6 +1531,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ? _usbKeyboard.Release()
             : _usbKeyboard.SendClick(session.Shortcut);
         AppLogger.Info($"USB/IP voice shortcut end: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
+        if (!sent)
+        {
+            ActionFeedbackCenter.RecordFailure(
+                actionId: "voice_shortcut_end",
+                actionName: "结束语音输入",
+                reason: "USB/IP 虚拟键盘未能释放语音快捷键，请检查驱动状态后重试。");
+        }
     }
 
     internal Func<IntPtr, string?> RawDevicePathResolverForTest { get; set; } = RawInputReceiver.GetDevicePath;
@@ -1667,9 +1692,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ExecuteButtonAction(ulong address, RemoteButton button, ConfiguredButtonAction assignment)
+    internal void ExecuteButtonAction(ulong address, RemoteButton button, ConfiguredButtonAction assignment)
     {
         if (!_bluetoothManager.IsConnected || ActiveOnboardingVm != null) return;
+
+        string feedbackActionName = ButtonActionCatalog.FormatFeedbackActionName(
+            assignment,
+            id => _configService.Current.CustomApplications.FirstOrDefault(a =>
+                string.Equals(a.Id, id, StringComparison.Ordinal))?.DisplayName);
+        string feedbackActionId = assignment.Action.ToString();
+        bool failureReported = false;
 
         switch (assignment.Action)
         {
@@ -1678,8 +1710,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case ButtonAction.RepeatSingleClick:
                 break;
 
-            case ButtonAction.CustomShortcut when !string.IsNullOrWhiteSpace(assignment.Shortcut):
-                LogDispatch("custom shortcut", NativeInputSender.SendShortcutClick(assignment.Shortcut), $", shortcut='{assignment.Shortcut}'");
+            case ButtonAction.CustomShortcut:
+                if (string.IsNullOrWhiteSpace(assignment.Shortcut))
+                {
+                    ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, "未设置快捷键，请在按键映射中重新配置。");
+                }
+                else
+                {
+                    LogDispatch("custom shortcut", SendShortcutClickForTest(assignment.Shortcut), $", shortcut='{assignment.Shortcut}'");
+                }
                 break;
 
             case ButtonAction.TemporaryVoiceShortcut:
@@ -1707,8 +1746,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 break;
 
             case ButtonAction.FocusInput:
-                _ = TriggerExplicitInputFocusAsync();
-                LogDispatch("focus input", true);
+                _ = TriggerExplicitInputFocusAsync(feedbackActionName);
+                LogDispatch("focus input", true, reportSuccess: false);
                 break;
 
             case ButtonAction.ToggleVoice:
@@ -1716,71 +1755,117 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     _ = _bluetoothManager.StopVoiceSessionAsync(address);
                 else
                     _ = _bluetoothManager.StartVoiceSessionAsync(address);
-                LogDispatch("toggle voice", true);
+                LogDispatch("toggle voice", true, reportSuccess: false);
                 break;
 
             case ButtonAction.OpenCommonPhrases:
                 ToggleCommonPhraseOverlay(address);
-                LogDispatch("open common phrases", true);
+                LogDispatch("open common phrases", true, reportSuccess: false);
                 break;
 
-            case ButtonAction.TextSnippet when !string.IsNullOrEmpty(assignment.Text):
-                LogDispatch("text snippet", CommonPhraseInserterForTest.InsertText(assignment.Text));
+            case ButtonAction.TextSnippet:
+                if (string.IsNullOrEmpty(assignment.Text))
+                {
+                    ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, "未设置短语内容，请在按键映射中重新配置。");
+                }
+                else
+                {
+                    LogDispatch("text snippet", CommonPhraseInserterForTest.InsertText(assignment.Text));
+                }
                 break;
 
             case ButtonAction.OpenUrl:
-                LogDispatch("open url", WindowsApplicationLauncher.OpenUrl(assignment.Url));
+                LogDispatch("open url", WindowsApplicationLauncher.OpenUrl(assignment.Url, ReportLauncherFailure));
                 break;
 
             case ButtonAction.OpenCustomApplication:
                 var profile = _configService.Current.CustomApplications.FirstOrDefault(a =>
                     string.Equals(a.Id, assignment.ApplicationProfileId, StringComparison.Ordinal));
-                LogDispatch("open custom application", WindowsApplicationLauncher.LaunchOrActivateCustom(profile));
+                LogDispatch("open custom application", WindowsApplicationLauncher.LaunchOrActivateCustom(profile, ReportLauncherFailure));
                 break;
 
             default:
                 if (ButtonActionCatalog.GetPresetApplication(assignment.Action) is { } presetApp)
                 {
                     LogDispatch("open preset application",
-                        WindowsApplicationLauncher.LaunchOrActivatePreset(presetApp, () => RequestActivateMainWindow?.Invoke()),
+                        WindowsApplicationLauncher.LaunchOrActivatePreset(
+                            presetApp,
+                            () => RequestActivateMainWindow?.Invoke(),
+                            ReportLauncherFailure),
                         $", app={presetApp}");
                 }
                 else if (ButtonActionCatalog.GetMediaCommand(assignment.Action) is var mediaCmd && mediaCmd != MediaCommand.None)
                 {
-                    LogDispatch("media command", NativeInputSender.SendMedia(mediaCmd), $", command={mediaCmd}");
+                    LogDispatch("media command", SendMediaForTest(mediaCmd), $", command={mediaCmd}");
                 }
                 else if (ButtonActionCatalog.GetExecutionShortcut(assignment.Action) is { } presetShortcut)
                 {
-                    LogDispatch("preset shortcut", NativeInputSender.SendShortcutClick(presetShortcut), $", shortcut='{presetShortcut}'");
+                    LogDispatch("preset shortcut", SendShortcutClickForTest(presetShortcut), $", shortcut='{presetShortcut}'");
                 }
                 break;
         }
 
-        void LogDispatch(string action, bool sent, string details = "")
+        void ReportLauncherFailure(string reason)
+        {
+            failureReported = true;
+            ActionFeedbackCenter.RecordFailure(feedbackActionId, feedbackActionName, reason);
+        }
+
+        void LogDispatch(string action, bool sent, string details = "", bool reportSuccess = true)
         {
             string lastDownSource = _dedup.TryGetValue(address, out var deviceDedup) &&
                 deviceDedup.TryGetValue((button, true), out var lastDown)
                 ? lastDown.Source.ToString()
                 : "unknown";
             AppLogger.Info($"Mapped {action}: addr=0x{address:X12}, button={button}, lastDownSource={lastDownSource}{details}, sent={sent}", "MainViewModel");
-            if (!sent && assignment.Action is not (ButtonAction.OpenUrl or ButtonAction.OpenCustomApplication) &&
-                ButtonActionCatalog.GetPresetApplication(assignment.Action) == null)
+            if (sent)
             {
-                ActionFeedback.ReportFailure(ButtonActionCatalog.GetDisplayName(assignment.Action),
-                    "Windows 未接受此操作。请确认目标应用仍处于前台，或查看应用日志。");
+                if (reportSuccess && ButtonActionCatalog.ShowsSuccessFeedback(assignment.Action))
+                {
+                    ActionFeedbackCenter.RecordSuccess(feedbackActionId, feedbackActionName);
+                }
+                return;
             }
+
+            if (failureReported) return;
+
+            bool isAdmin = IsAdministratorForTest();
+            string reason = isAdmin
+                ? "Windows 未接受此操作。请确认目标应用仍处于前台，或查看应用日志。"
+                : "操作失败，Windows 未接受此操作。如目标窗口以管理员身份运行，请以管理员身份运行 Remote Buddy 后重试。";
+            ActionFeedbackCenter.RecordFailure(
+                feedbackActionId,
+                feedbackActionName,
+                reason,
+                isAdmin ? null : "以管理员身份重启",
+                isAdmin ? null : RestartAsAdministrator);
         }
     }
 
-    private async Task TriggerExplicitInputFocusAsync()
+    private async Task TriggerExplicitInputFocusAsync(string actionName)
     {
         var target = AppComposerFocusForTest.CaptureForegroundForExplicitFocus();
-        if (target == null) return;
+        if (target == null)
+        {
+            ActionFeedbackCenter.RecordFailure(nameof(ButtonAction.FocusInput), actionName, "当前前台窗口不支持自动聚焦输入框。");
+            return;
+        }
         try
         {
-            await AppComposerFocusForTest.FocusAsync(target.Value, () => true, CancellationToken.None).ConfigureAwait(false);
+            var result = await AppComposerFocusForTest.FocusAsync(target.Value, () => true, CancellationToken.None).ConfigureAwait(false);
+            if (result is AppFocusResult.ExistingInput or AppFocusResult.ComposerFocused)
+            {
+                ActionFeedbackCenter.RecordSuccess(nameof(ButtonAction.FocusInput), actionName);
+            }
+            else if (result != AppFocusResult.ForegroundChanged)
+            {
+                ActionFeedbackCenter.RecordFailure(nameof(ButtonAction.FocusInput), actionName, "未能定位到可输入的光标位置，请确认目标窗口处于前台后重试。");
+            }
         }
-        catch { }
+        catch
+        {
+            ActionFeedbackCenter.RecordFailure(nameof(ButtonAction.FocusInput), actionName, "聚焦输入框失败，请确认目标窗口仍处于前台后重试。");
+        }
     }
 
     internal void ToggleCommonPhraseOverlay(ulong address)
@@ -1837,7 +1922,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (phrase != null && !string.IsNullOrEmpty(phrase.InsertionText))
         {
-            CommonPhraseInserterForTest.InsertText(phrase.InsertionText, target);
+            bool inserted = CommonPhraseInserterForTest.InsertText(phrase.InsertionText, target);
+            if (inserted)
+                ActionFeedbackCenter.RecordSuccess("common_phrase", "输入常用语");
+            else
+                ActionFeedbackCenter.RecordFailure("common_phrase", "输入常用语", "未能插入常用语，请确认目标输入框仍处于焦点状态。");
         }
     }
 
@@ -1891,12 +1980,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _rawInputReceiver.Dispose();
     }
 
-    private void OnGeneralPreferencesChanged() => SettingsVm.SyncFromConfig();
+    private void OnGeneralPreferencesChanged()
+    {
+        SettingsVm.SyncFromConfig();
+        SyncActionFeedbackVisibility();
+    }
 
     private void OnSettingsPreferencesChanged()
     {
         GeneralVm.SyncFromConfig();
         AboutVm.SyncFromConfig();
+        SyncActionFeedbackVisibility();
+    }
+
+    private void SyncActionFeedbackVisibility()
+    {
+        if (_configService.Current.HideAllActionFeedback)
+        {
+            ActionFeedbackCenter.Dismiss();
+        }
+        else if (_configService.Current.HideSuccessActionFeedback)
+        {
+            ActionFeedbackCenter.DismissIfSuccess();
+        }
     }
 
     private void OnAboutPreferencesChanged() => SettingsVm.SyncFromConfig();

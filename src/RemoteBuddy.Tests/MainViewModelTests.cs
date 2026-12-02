@@ -2070,6 +2070,22 @@ public class MainViewModelTests
             Assert.True(vm.HasWarningBanner);
             Assert.Contains("管理员权限", vm.WarningBannerMessage);
             Assert.Equal("以管理员身份重启", vm.WarningBannerActionText);
+
+            Assert.NotNull(vm.ActionFeedbackCenter.CurrentPresentation);
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation.Kind);
+            Assert.Contains("语音输入", vm.ActionFeedbackCenter.CurrentPresentation.Title);
+            Assert.Contains("管理员权限", vm.ActionFeedbackCenter.CurrentPresentation.Message);
+            Assert.Equal("以管理员身份重启", vm.ActionFeedbackCenter.CurrentPresentation.RecoveryActionText);
+
+            bool restarted = false;
+            vm.RestartAsAdministratorForTest = () =>
+            {
+                restarted = true;
+                return false;
+            };
+            vm.ActionFeedbackCenter.TriggerRecoveryAction();
+            Assert.True(restarted);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
         }
         finally
         {
@@ -2198,5 +2214,128 @@ public class MainViewModelTests
             string phrasesPath = CommonPhraseStore.ResolveDefaultPathForConfigDirectory(path);
             if (File.Exists(phrasesPath)) File.Delete(phrasesPath);
         }
+    }
+
+    [Fact]
+    public void ActionFeedbackSettingsAndMappedExecution_ControlSuccessAndFailurePresentations()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"action-feedback-vm-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
+            using var vm = new MainViewModel(config, bt)
+            {
+                IsAdministratorForTest = () => false,
+                SendShortcutClickForTest = _ => true,
+                SendMediaForTest = _ => true
+            };
+
+            // Default settings: HideAll=false, HideSuccess=true, GeneralVm/SettingsVm synchronized.
+            Assert.False(vm.GeneralVm.HideAllActionFeedback);
+            Assert.True(vm.GeneralVm.HideSuccessActionFeedback);
+            Assert.True(vm.GeneralVm.IsSuccessActionFeedbackToggleEnabled);
+            Assert.False(vm.SettingsVm.HideAllActionFeedback);
+            Assert.True(vm.SettingsVm.HideSuccessActionFeedback);
+
+            // Discrete success is hidden by default.
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.Screenshot });
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+
+            // Turning off HideSuccess shows discrete success HUD while skipping continuous controls.
+            vm.GeneralVm.HideSuccessActionFeedback = false;
+            Assert.False(vm.SettingsVm.HideSuccessActionFeedback);
+            Assert.False(config.Current.HideSuccessActionFeedback);
+
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.Screenshot });
+            Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("已执行「截屏」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+
+            vm.ActionFeedbackCenter.Dismiss();
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Left, new ConfiguredButtonAction { Action = ButtonAction.ArrowLeft });
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.VolumeUp, new ConfiguredButtonAction { Action = ButtonAction.VolumeUp });
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+
+            // Non-admin mapped shortcut failure shows elevation hint and recovery action.
+            vm.SendShortcutClickForTest = _ => false;
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Menu, new ConfiguredButtonAction { Action = ButtonAction.CustomShortcut, Shortcut = "Ctrl+K" });
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("「Ctrl+K」未执行", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+            Assert.Contains("管理员身份", vm.ActionFeedbackCenter.CurrentPresentation?.Message);
+            Assert.Equal("以管理员身份重启", vm.ActionFeedbackCenter.CurrentPresentation?.RecoveryActionText);
+
+            // Toggling HideAllActionFeedback immediately dismisses active HUD and disables success toggle.
+            vm.SettingsVm.HideAllActionFeedback = true;
+            Assert.True(vm.GeneralVm.HideAllActionFeedback);
+            Assert.False(vm.GeneralVm.IsSuccessActionFeedbackToggleEnabled);
+            Assert.False(vm.SettingsVm.IsSuccessActionFeedbackToggleEnabled);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+
+            // Even with HideAll=true, onboarding voice failure still sets ValidationError and WarningBannerMessage.
+            var dev = new RemoteDevice { Id = "dev1", BluetoothAddress = bt.ConnectedDeviceAddress, Name = "G9N9N" };
+            config.Current.Devices.Add(dev);
+            using var onboarding = new OnboardingViewModel(config, bt, WizardMode.Integration) { SelectedDevice = dev };
+            onboarding.ApplyPreset("DoubaoInput");
+            onboarding.NextStep();
+            vm.ActiveOnboardingVm = onboarding;
+            vm.UsbKeyboardForTest = new FakeUsbKeyboardSender();
+            bt.RaiseVoiceSessionStarted(dev.BluetoothAddress);
+            bt.RaiseVoiceSessionEnded(dev.BluetoothAddress);
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+            Assert.Contains("管理员权限", onboarding.ValidationError);
+            Assert.Contains("管理员权限", vm.WarningBannerMessage);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task FocusInputAction_ReportsFeedbackOnlyAfterAsyncFocusCompletes()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"focus-feedback-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            config.Update(cfg => cfg.HideSuccessActionFeedback = false);
+            var bt = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 0x112233445566 };
+            var focus = new FakeExplicitFocus
+            {
+                Target = new AppFocusTarget(123, 456, "wechat"),
+                Completion = new TaskCompletionSource<AppFocusResult>(TaskCreationOptions.RunContinuationsAsynchronously)
+            };
+            using var vm = new MainViewModel(config, bt) { AppComposerFocusForTest = focus };
+
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.FocusInput });
+            Assert.Null(vm.ActionFeedbackCenter.CurrentPresentation);
+
+            focus.Completion.SetResult(AppFocusResult.ComposerFocused);
+            await Task.Delay(50);
+            Assert.Equal(ActionFeedbackKind.Success, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("已执行「聚焦输入框」", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+
+            vm.ActionFeedbackCenter.Dismiss();
+            focus.Completion = new TaskCompletionSource<AppFocusResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            vm.ExecuteButtonAction(bt.ConnectedDeviceAddress, RemoteButton.Ok, new ConfiguredButtonAction { Action = ButtonAction.FocusInput });
+            focus.Completion.SetResult(AppFocusResult.ComposerUnavailable);
+            await Task.Delay(50);
+            Assert.Equal(ActionFeedbackKind.Failure, vm.ActionFeedbackCenter.CurrentPresentation?.Kind);
+            Assert.Equal("「聚焦输入框」未执行", vm.ActionFeedbackCenter.CurrentPresentation?.Title);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    private sealed class FakeExplicitFocus : IAppComposerFocus
+    {
+        public AppFocusTarget? Target { get; set; }
+        public TaskCompletionSource<AppFocusResult> Completion { get; set; } = new();
+        public AppFocusTarget? Capture(IReadOnlyDictionary<string, bool>? enabledIntegrations) => null;
+        public AppFocusTarget? CaptureForegroundForExplicitFocus() => Target;
+        public bool IsForeground(AppFocusTarget target) => true;
+        public Task<AppFocusResult> FocusAsync(AppFocusTarget target, Func<bool> isVoiceLive, CancellationToken cancellationToken) => Completion.Task;
     }
 }

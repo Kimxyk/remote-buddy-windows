@@ -153,9 +153,9 @@ public partial class MainWindow : Window
         {
             vm.RegisterRawInput(hwnd);
             vm.PropertyChanged += OnTrayStateChanged;
+            vm.ActionFeedbackCenter.PresentationChanged += OnActionFeedbackPresentationChanged;
         }
-        ActionFeedback.Failed += OnActionFailed;
-        ActionFeedback.StatusChanged += OnActionStatusChanged;
+        ActionFeedback.Reported += OnStaticActionFeedbackReported;
         _wmTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
         _hwndSource = HwndSource.FromHwnd(hwnd);
         _hwndSource?.AddHook(WndProc);
@@ -230,32 +230,47 @@ public partial class MainWindow : Window
         _trayData.szTip = recording ? "Remote Buddy · 正在接收遥控器语音" : "Remote Buddy (Windows)";
     }
 
-    private void OnActionFailed(string action, string reason) => ShowActionFeedback($"{action}失败", reason, isFailure: true);
+    private void OnStaticActionFeedbackReported(ActionFeedbackEvent evt)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.ActionFeedbackCenter.Record(evt);
+        }
+    }
 
-    private void OnActionStatusChanged(string action, string message) => ShowActionFeedback(action, message, isFailure: false);
-
-    private void ShowActionFeedback(string title, string message, bool isFailure)
+    private void OnActionFeedbackPresentationChanged(ActionFeedbackPresentation? presentation)
     {
         if (!Dispatcher.CheckAccess())
         {
-            Dispatcher.BeginInvoke(() => ShowActionFeedback(title, message, isFailure));
+            Dispatcher.BeginInvoke(() => OnActionFeedbackPresentationChanged(presentation));
             return;
         }
         if (_hwndSource == null || Dispatcher.HasShutdownStarted) return;
 
         try
         {
+            if (presentation == null)
+            {
+                _actionFeedbackWindow?.Close();
+                _actionFeedbackWindow = null;
+                return;
+            }
+
             if (_actionFeedbackWindow == null)
             {
-                var window = new ActionFeedbackWindow();
+                var center = (DataContext as MainViewModel)?.ActionFeedbackCenter;
+                var window = new ActionFeedbackWindow(
+                    onDismiss: () => center?.Dismiss(),
+                    onRecoveryAction: () => center?.TriggerRecoveryAction(),
+                    onHoverChanged: hovering => center?.SetHovering(hovering));
                 window.Closed += (_, _) => _actionFeedbackWindow = null;
                 _actionFeedbackWindow = window;
             }
-            _actionFeedbackWindow.ShowMessage(title, message, isFailure);
+            _actionFeedbackWindow.ShowPresentation(presentation);
         }
         catch (Exception ex)
         {
-            AppLogger.Warn($"Could not show action feedback: {ex.Message}", nameof(MainWindow));
+            AppLogger.Warn($"Could not update action feedback window: {ex.Message}", nameof(MainWindow));
         }
     }
 
@@ -401,8 +416,11 @@ public partial class MainWindow : Window
         Activated -= OnWindowActivatedChanged;
         Deactivated -= OnWindowActivatedChanged;
         IsVisibleChanged -= OnWindowVisibilityChanged;
-        ActionFeedback.Failed -= OnActionFailed;
-        ActionFeedback.StatusChanged -= OnActionStatusChanged;
+        ActionFeedback.Reported -= OnStaticActionFeedbackReported;
+        if (DataContext is MainViewModel feedbackVm)
+        {
+            feedbackVm.ActionFeedbackCenter.PresentationChanged -= OnActionFeedbackPresentationChanged;
+        }
         _actionFeedbackWindow?.Close();
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;

@@ -39,6 +39,30 @@ public class ConfigServiceTests : IDisposable
         Assert.False(service.Current.HasCompletedOnboarding);
         Assert.Empty(service.Current.Devices);
         Assert.Equal(5, service.Current.VoiceAutoStopMinutes);
+        Assert.False(service.Current.HideAllActionFeedback);
+        Assert.True(service.Current.HideSuccessActionFeedback);
+    }
+
+    [Fact]
+    public void ActionFeedbackSettings_PersistAcrossReloadAndDefaultForLegacyConfigs()
+    {
+        string path = Path.Combine(_tempDir, "feedback-settings.json");
+        var service = new ConfigService(path);
+        service.Update(cfg =>
+        {
+            cfg.HideAllActionFeedback = true;
+            cfg.HideSuccessActionFeedback = false;
+        });
+
+        var reloaded = new ConfigService(path).Current;
+        Assert.True(reloaded.HideAllActionFeedback);
+        Assert.False(reloaded.HideSuccessActionFeedback);
+
+        string legacyPath = Path.Combine(_tempDir, "legacy-config.json");
+        File.WriteAllText(legacyPath, """{"Version":1,"Language":"zh-CN"}""");
+        var legacy = new ConfigService(legacyPath).Current;
+        Assert.False(legacy.HideAllActionFeedback);
+        Assert.True(legacy.HideSuccessActionFeedback);
     }
 
     [Fact]

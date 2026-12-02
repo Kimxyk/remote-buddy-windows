@@ -241,6 +241,46 @@ public static class ButtonActionCatalog
     public static bool CanRepeatOnHold(ButtonAction action) =>
         action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or ButtonAction.TemporaryVoiceShortcut);
 
+    public static bool ShowsSuccessFeedback(ButtonAction action) => action is not (
+        ButtonAction.Disabled or
+        ButtonAction.DirectPassthrough or
+        ButtonAction.RepeatSingleClick or
+        ButtonAction.AppSwitcher or
+        ButtonAction.OpenCommonPhrases or
+        ButtonAction.ToggleVoice or
+        ButtonAction.ArrowUp or
+        ButtonAction.ArrowDown or
+        ButtonAction.ArrowLeft or
+        ButtonAction.ArrowRight or
+        ButtonAction.ScrollUp or
+        ButtonAction.ScrollDown or
+        ButtonAction.VolumeUp or
+        ButtonAction.VolumeDown or
+        ButtonAction.DeleteBackward);
+
+    public static string FormatFeedbackActionName(
+        ConfiguredButtonAction configured,
+        Func<string?, string?>? resolveCustomAppName = null)
+    {
+        ArgumentNullException.ThrowIfNull(configured);
+        return configured.Action switch
+        {
+            ButtonAction.CustomShortcut when !string.IsNullOrWhiteSpace(configured.Shortcut) =>
+                configured.Shortcut.Trim(),
+            ButtonAction.OpenCustomApplication =>
+                resolveCustomAppName?.Invoke(configured.ApplicationProfileId) is { } customName &&
+                !string.IsNullOrWhiteSpace(customName)
+                    ? customName.Trim()
+                    : GetDisplayName(configured.Action),
+            ButtonAction.OpenUrl =>
+                CustomActionUrlPolicy.SummaryLabel(configured.Url) is { } urlLabel &&
+                !string.IsNullOrWhiteSpace(urlLabel)
+                    ? urlLabel
+                    : GetDisplayName(configured.Action),
+            _ => GetDisplayName(configured.Action)
+        };
+    }
+
     public static bool IsDirectional(RemoteButton button) =>
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
 

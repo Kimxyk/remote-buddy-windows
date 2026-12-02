@@ -806,11 +806,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         else action();
     }
 
-    private void OnChromecastTruncatedPacketDetected(ulong address) => RunOnUi(() =>
+    internal void OnChromecastTruncatedPacketDetected(ulong address)
     {
-        if (ActiveOnboardingVm?.SelectedDevice?.BluetoothAddress == address)
-            ActiveOnboardingVm.NotifyTruncatedPacketDetected();
-    });
+        int generation = Volatile.Read(ref _buttonSourceGeneration);
+        RunOnUi(() =>
+        {
+            if (generation != Volatile.Read(ref _buttonSourceGeneration) || !_bluetoothManager.IsDeviceReady(address))
+                return;
+
+            foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
+            {
+                if (device.OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.Unverified)
+                    device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.MissingKeyCode;
+            }
+
+            if (ActiveOnboardingVm?.SelectedDevice?.BluetoothAddress == address)
+                ActiveOnboardingVm.NotifyTruncatedPacketDetected();
+        });
+    }
 
     private void OnEtwDeviceDisconnected(ulong address) => RunOnUi(() =>
     {
@@ -863,6 +876,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!connected)
         {
+            foreach (var device in KnownRemotes().Where(device =>
+                address == 0 ? !_bluetoothManager.IsDeviceReady(device.BluetoothAddress) : device.BluetoothAddress == address))
+            {
+                device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Unverified;
+            }
+
             bool matchesActiveVoice = address == 0 || !anyConnected || _activeVoiceSession?.DeviceAddress == address;
             if (matchesActiveVoice)
             {
@@ -1200,6 +1219,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             LogButtonRoute("unknown device");
             return;
         }
+        if (isDown && button is not (RemoteButton.Voice or RemoteButton.None) &&
+            sourceDevice.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
+        {
+            foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
+                device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded;
+
+            AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
+        }
+
         if (ActiveOnboardingVm is { } onboarding)
         {
             if (onboarding.SelectedDevice?.BluetoothAddress != address)

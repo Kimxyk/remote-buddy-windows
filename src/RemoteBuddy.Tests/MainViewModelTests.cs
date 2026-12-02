@@ -951,6 +951,38 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void OrdinaryButtonCapture_TracksMissingCodesAndDecodedInputPerConnection()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"button-capture-{Guid.NewGuid():N}.json");
+        var config = new ConfigService(path);
+        var first = new RemoteDevice { Id = "A", BluetoothAddress = 0x111111111111 };
+        var second = new RemoteDevice { Id = "B", BluetoothAddress = 0x222222222222 };
+        config.Current.Devices.AddRange([first, second]);
+        using var bluetooth = new TestBluetoothManager { IsConnected = true };
+        bluetooth.ReadyAddresses.UnionWith([first.BluetoothAddress, second.BluetoothAddress]);
+        using var vm = new MainViewModel(config, bluetooth, _ => { });
+
+        vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
+        Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, first.OrdinaryButtonCapture);
+        Assert.Contains("未提供键码", first.OrdinaryButtonCaptureSummary);
+        Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, second.OrdinaryButtonCapture);
+
+        vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, false, MainViewModel.InputSource.Etw);
+        Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, first.OrdinaryButtonCapture);
+        vm.HandleDeviceButton(first.BluetoothAddress, RemoteButton.Left, true, MainViewModel.InputSource.HidReader);
+        vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
+        Assert.Equal(OrdinaryButtonCaptureStatus.Decoded, first.OrdinaryButtonCapture);
+        Assert.Contains("已识别普通按键", first.OrdinaryButtonCaptureSummary);
+
+        vm.OnChromecastTruncatedPacketDetected(second.BluetoothAddress);
+        bluetooth.ReadyAddresses.Remove(first.BluetoothAddress);
+        bluetooth.RaiseConnectionStatusChanged(false, first.Name, first.BluetoothAddress);
+        vm.OnChromecastTruncatedPacketDetected(first.BluetoothAddress);
+        Assert.Equal(OrdinaryButtonCaptureStatus.Unverified, first.OrdinaryButtonCapture);
+        Assert.Equal(OrdinaryButtonCaptureStatus.MissingKeyCode, second.OrdinaryButtonCapture);
+    }
+
+    [Fact]
     public void VoiceButtonPressed_WithDeviceAddress_ReachesOnboardingWithoutActiveVoiceStream()
     {
         string path = Path.Combine(Path.GetTempPath(), $"voice-btn-onb-{Guid.NewGuid():N}.json");

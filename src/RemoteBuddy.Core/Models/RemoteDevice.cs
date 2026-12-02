@@ -23,6 +23,13 @@ public enum G9N9NVoiceButtonMode
     SmartToggle = 1
 }
 
+public enum OrdinaryButtonCaptureStatus
+{
+    Unverified,
+    MissingKeyCode,
+    Decoded
+}
+
 public partial class RemoteDevice : ObservableObject
 {
     [ObservableProperty]
@@ -86,6 +93,19 @@ public partial class RemoteDevice : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     private string _hidCaptureStatus = "待匹配";
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private OrdinaryButtonCaptureStatus _ordinaryButtonCapture;
+
+    [JsonIgnore]
+    public string OrdinaryButtonCaptureSummary => OrdinaryButtonCapture switch
+    {
+        OrdinaryButtonCaptureStatus.Decoded => "本次连接已识别普通按键",
+        OrdinaryButtonCaptureStatus.MissingKeyCode => "检测到按键活动，Windows 未提供键码",
+        _ => "尚未验证"
+    };
 
     [JsonIgnore]
     public bool HasHidInfo => !string.IsNullOrEmpty(HidDevicePath);

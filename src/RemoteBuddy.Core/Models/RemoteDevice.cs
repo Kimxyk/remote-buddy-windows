@@ -292,11 +292,10 @@ public partial class RemoteDevice : ObservableObject
 
         if (type == RemoteModelType.T1Remote)
         {
-            // T1 front-panel 7 customizable buttons (OK/arrows and rear QWERTY keyboard stay native).
+            // T1 front-panel 6 customizable buttons (Menu/OK/arrows and rear keyboard stay native).
             Add(RemoteButton.Power, ButtonAction.DeleteBackward);
             Add(RemoteButton.Back, ButtonAction.Escape);
             Add(RemoteButton.Home, ButtonAction.TaskView);
-            Add(RemoteButton.Menu, ButtonAction.ContextMenu);
             Add(RemoteButton.VolumeUp, ButtonAction.VolumeUp);
             Add(RemoteButton.VolumeDown, ButtonAction.VolumeDown);
             Add(RemoteButton.Mute, ButtonAction.VolumeMute);
@@ -342,7 +341,6 @@ public partial class RemoteDevice : ObservableObject
         Add(RemoteButton.VolumeUp, ButtonAction.VolumeUp);
         Add(RemoteButton.Home, ButtonAction.TaskView);
         Add(RemoteButton.VolumeDown, ButtonAction.VolumeDown);
-        Add(RemoteButton.Menu, ButtonAction.ContextMenu);
         Add(RemoteButton.LiveTv, ButtonAction.PlayPause);
         return list;
     }

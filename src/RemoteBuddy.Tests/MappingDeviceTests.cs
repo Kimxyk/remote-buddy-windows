@@ -12,6 +12,50 @@ namespace RemoteBuddy.Tests;
 
 public class MappingDeviceTests
 {
+    [Theory]
+    [InlineData("chrome.exe")]
+    [InlineData("msedge.exe")]
+    public void BrowserPreset_PassesThroughArrowsAndKeepsExistingOverrides(string executable)
+    {
+        string temporaryDirectory = Directory.CreateTempSubdirectory("rb-browser-preset-").FullName;
+        try
+        {
+            var config = new ConfigService(Path.Combine(temporaryDirectory, "config.json"));
+            var profile = new ApplicationButtonProfile { ExecutablePath = Path.Combine(temporaryDirectory, executable) };
+            var device = new RemoteDevice
+            {
+                Id = "g9", ModelType = RemoteModelType.GoogleG9N9N,
+                Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N),
+                ApplicationButtonProfiles = [profile]
+            };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+            var vm = new MappingViewModel(config);
+            vm.SelectedApplicationScope = vm.ApplicationScopes.Single(scope => ReferenceEquals(scope.Profile, profile));
+
+            vm.ApplyBrowserMapping();
+
+            Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.Left, ButtonTrigger.SingleClick).Action);
+            Assert.Equal(ButtonAction.DirectPassthrough, vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).Action);
+            Assert.False(profile.OverridesTrigger(RemoteButton.Left, ButtonTrigger.LongPress));
+            Assert.Equal(ButtonAction.ScrollUp, vm.GetConfiguredAction(RemoteButton.Up, ButtonTrigger.SingleClick).Action);
+
+            var inherited = device.ResolveButtonMapping(RemoteButton.Left, null)!;
+            var edited = profile.Resolve(inherited).Clone();
+            edited.SetConfiguredAction(ButtonTrigger.SingleClick, new ConfiguredButtonAction { Action = ButtonAction.CustomShortcut, Shortcut = "Alt+Left" });
+            profile.SaveButton(inherited, edited);
+
+            vm.ApplyBrowserMapping();
+
+            Assert.Equal("Alt+Left", vm.GetConfiguredAction(RemoteButton.Left, ButtonTrigger.SingleClick).Shortcut);
+            Assert.Equal(ButtonAction.ArrowLeft, inherited.GetConfiguredAction(ButtonTrigger.SingleClick).Action);
+        }
+        finally
+        {
+            Directory.Delete(temporaryDirectory, recursive: true);
+        }
+    }
+
     [Fact]
     public void XiaomiAndGoogleDefaults_AlignWithMacOSButtonMappings()
     {

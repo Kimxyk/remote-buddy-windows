@@ -25,9 +25,11 @@ internal sealed record ClipboardFormatEntry(uint Format, byte[] Data);
 
 internal sealed record ClipboardSnapshot(IReadOnlyList<ClipboardFormatEntry> Entries);
 
+internal sealed record ClipboardPasteLease(ClipboardSnapshot? OriginalSnapshot, uint Sequence);
+
 internal interface IClipboardAccess
 {
-    bool TryWriteTextWithSnapshot(string text, out ClipboardSnapshot? snapshot, out uint leaseSequence);
+    bool TryWriteTextWithSnapshot(string text, ClipboardPasteLease? previousLease, out ClipboardPasteLease? lease);
     bool TryRestoreSnapshotIfUnchanged(ClipboardSnapshot? snapshot, uint expectedSequence);
 }
 
@@ -46,7 +48,7 @@ public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
     private readonly Action<TimeSpan, Action> _scheduleRestore;
     private readonly TimeSpan _restoreDelay;
     private readonly object _pasteLock = new();
-    private long _restoreGeneration;
+    private ClipboardPasteLease? _pendingRestore;
 
     public WindowsCommonPhraseInserter()
         : this(
@@ -93,15 +95,16 @@ public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
         string normalized = NormalizeClipboardText(text);
         lock (_pasteLock)
         {
-            if (!_clipboard.TryWriteTextWithSnapshot(normalized, out ClipboardSnapshot? snapshot, out uint leaseSequence))
+            if (!_clipboard.TryWriteTextWithSnapshot(normalized, _pendingRestore, out var lease) || lease == null)
             {
                 AppLogger.Warn("Common phrase insertion aborted: failed to write text to clipboard", "CommonPhraseInserter");
                 return false;
             }
 
+            _pendingRestore = lease;
             if (expectedTarget != null && !IsTargetActive(expectedTarget))
             {
-                _clipboard.TryRestoreSnapshotIfUnchanged(snapshot, leaseSequence);
+                RestoreClipboard(lease);
                 AppLogger.Info("Common phrase insertion cancelled: foreground target changed before paste", "CommonPhraseInserter");
                 return false;
             }
@@ -109,22 +112,28 @@ public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
             bool pasted = _sendPasteShortcut();
             if (!pasted)
             {
-                _clipboard.TryRestoreSnapshotIfUnchanged(snapshot, leaseSequence);
+                RestoreClipboard(lease);
                 AppLogger.Warn("Common phrase insertion aborted: Ctrl+V dispatch failed", "CommonPhraseInserter");
                 return false;
             }
 
-            long generation = Interlocked.Increment(ref _restoreGeneration);
             _scheduleRestore(_restoreDelay, () =>
             {
                 lock (_pasteLock)
                 {
-                    if (Volatile.Read(ref _restoreGeneration) != generation) return;
-                    _clipboard.TryRestoreSnapshotIfUnchanged(snapshot, leaseSequence);
+                    RestoreClipboard(lease);
                 }
             });
             return true;
         }
+    }
+
+    private void RestoreClipboard(ClipboardPasteLease lease)
+    {
+        if (!ReferenceEquals(_pendingRestore, lease)) return;
+
+        _pendingRestore = null;
+        _clipboard.TryRestoreSnapshotIfUnchanged(lease.OriginalSnapshot, lease.Sequence);
     }
 
     private static void ScheduleRestoreDefault(TimeSpan delay, Action callback)
@@ -297,10 +306,9 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
         _resolveOwnerHwnd = resolveOwnerHwnd;
     }
 
-    public bool TryWriteTextWithSnapshot(string text, out ClipboardSnapshot? snapshot, out uint leaseSequence)
+    public bool TryWriteTextWithSnapshot(string text, ClipboardPasteLease? previousLease, out ClipboardPasteLease? lease)
     {
-        snapshot = null;
-        leaseSequence = 0;
+        lease = null;
 
         nint ownerHwnd = GetValidOwnerHwnd();
         if (ownerHwnd == 0)
@@ -312,7 +320,12 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
         if (!TryOpenClipboardWithRetry(ownerHwnd)) return false;
         try
         {
-            if (!TryCaptureSnapshotLocked(out snapshot))
+            ClipboardSnapshot? snapshot;
+            if (previousLease != null && previousLease.Sequence == GetClipboardSequenceNumber())
+            {
+                snapshot = previousLease.OriginalSnapshot;
+            }
+            else if (!TryCaptureSnapshotLocked(out snapshot))
             {
                 // Refuse to clear clipboard formats that cannot be completely preserved.
                 return false;
@@ -329,7 +342,7 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             }
 
             SetExclusionMetadata();
-            leaseSequence = GetClipboardSequenceNumber();
+            lease = new ClipboardPasteLease(snapshot, GetClipboardSequenceNumber());
             return true;
         }
         finally

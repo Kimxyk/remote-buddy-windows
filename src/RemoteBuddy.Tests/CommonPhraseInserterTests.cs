@@ -33,16 +33,15 @@ public class CommonPhraseInserterTests
             }
         }
 
-        public bool TryWriteTextWithSnapshot(string text, out ClipboardSnapshot? snapshot, out uint leaseSequence)
+        public bool TryWriteTextWithSnapshot(string text, ClipboardPasteLease? previousLease, out ClipboardPasteLease? lease)
         {
-            snapshot = null;
-            leaseSequence = 0;
+            lease = null;
             if (FailSnapshot) return false;
 
-            snapshot = CurrentSnapshot;
+            var snapshot = previousLease?.Sequence == Sequence ? previousLease.OriginalSnapshot : CurrentSnapshot;
             SetText(text);
             Sequence++;
-            leaseSequence = Sequence;
+            lease = new ClipboardPasteLease(snapshot, Sequence);
             WrittenTexts.Add(text);
             return true;
         }
@@ -98,6 +97,35 @@ public class CommonPhraseInserterTests
 
         pendingRestore!();
         Assert.Equal("previous clipboard", clipboard.CurrentText);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsertText_ConsecutivePastes_RestoreMostRecentUserClipboard(bool externalCopyBetweenPastes)
+    {
+        var original = new ClipboardSnapshot(
+        [
+            new ClipboardFormatEntry(15, [1, 2, 3, 4]),
+            new ClipboardFormatEntry(8, [5, 6, 7, 8])
+        ]);
+        var clipboard = new FakeClipboardAccess { CurrentSnapshot = original };
+        var restores = new List<Action>();
+        var inserter = new WindowsCommonPhraseInserter(
+            clipboard, () => true, () => null, _ => true, (_, restore) => restores.Add(restore));
+
+        Assert.True(inserter.InsertText("first"));
+        if (externalCopyBetweenPastes)
+        {
+            clipboard.SimulateExternalWrite("new user content");
+            original = clipboard.CurrentSnapshot!;
+        }
+        Assert.True(inserter.InsertText("second"));
+
+        restores[0]();
+        Assert.Equal("second", clipboard.CurrentText);
+        restores[1]();
+        Assert.Same(original, clipboard.CurrentSnapshot);
     }
 
     [Fact]
@@ -196,7 +224,7 @@ public class CommonPhraseInserterTests
     {
         // Rejects null owner HWND without touching the clipboard
         var noOwner = new Win32ClipboardAccess(() => 0);
-        Assert.False(noOwner.TryWriteTextWithSnapshot("test", out _, out _));
+        Assert.False(noOwner.TryWriteTextWithSnapshot("test", null, out _));
 
         // Image with CF_DIB + synthesized CF_BITMAP succeeds by capturing CF_DIB and skipping CF_BITMAP
         Assert.True(Win32ClipboardAccess.TryCaptureSnapshotFromFormats(

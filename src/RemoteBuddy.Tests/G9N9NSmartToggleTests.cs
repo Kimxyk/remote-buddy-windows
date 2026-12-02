@@ -275,6 +275,39 @@ public class G9N9NSmartToggleTests
     }
 
     [Fact]
+    public async Task WinRtBluetoothManager_LateOpenWriteFailure_PreservesAcknowledgedVoiceSession()
+    {
+        var arbiter = new VoiceSessionArbiter();
+        using var manager = new WinRtBluetoothManager(arbiter);
+        Assert.True(arbiter.TryAcquire(manager));
+        manager.SetSessionStateForTest(BluetoothSessionState.Opening);
+        var opening = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        typeof(WinRtBluetoothManager).GetField("_audioStartTcs",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(manager, opening);
+        var events = new List<string>();
+        manager.VoiceSessionStarted += _ => events.Add("start");
+        manager.VoiceSessionEnded += _ => events.Add("end");
+
+        manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 104]);
+        Assert.True(await opening.Task.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.True(manager.HandleMicrophoneOpenWriteFailure(0, 0, opening));
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+        Assert.Same(manager, arbiter.Owner);
+        Assert.Equal(["start"], events);
+
+        manager.Disconnect();
+        Assert.Equal(["start", "end"], events);
+        Assert.Null(arbiter.Owner);
+        Assert.False(manager.HandleMicrophoneOpenWriteFailure(0, 0, opening));
+
+        manager.SetSessionStateForTest(BluetoothSessionState.Opening);
+        typeof(WinRtBluetoothManager).GetMethod("ProcessControlPacket",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(manager, [new byte[] { ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 104 }, 0, 0, (byte)0x02]);
+        Assert.Equal(["start", "end"], events);
+    }
+
+    [Fact]
     public async Task WinRtBluetoothManager_CancelOpening_DistinguishesMissingSessionIdFromSessionIdZero()
     {
         if (!OperatingSystem.IsWindows()) return;

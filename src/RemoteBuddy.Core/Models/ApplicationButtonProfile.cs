@@ -41,15 +41,24 @@ public sealed class ApplicationButtonProfile
     /// profile: helpers (AppListEntry="none") are filtered out of the catalog,
     /// so a PFN effectively identifies one user-facing app.
     /// </summary>
-    public bool Matches(string? path, string? packageFamilyName = null)
+    public bool Matches(string? path, string? packageFamilyName = null) => GetMatchReason(path, packageFamilyName) != null;
+
+    /// <summary>
+    /// Returns why this profile matched a foreground application, for diagnostics.
+    /// "PFN" = stable package identity; "path" = legacy/unpackaged fallback;
+    /// null = no match.
+    /// </summary>
+    public string? GetMatchReason(string? path, string? packageFamilyName)
     {
         if (!string.IsNullOrEmpty(PackageFamilyName) && !string.IsNullOrEmpty(packageFamilyName) &&
             string.Equals(PackageFamilyName, packageFamilyName, StringComparison.OrdinalIgnoreCase))
-            return true;
+            return "PFN";
 
         // Keep old profiles (and non-packaged apps) working by path.
         return !string.IsNullOrEmpty(path) &&
-            string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase);
+            string.Equals(ExecutablePath, path, StringComparison.OrdinalIgnoreCase)
+            ? "path"
+            : null;
     }
 
     public ButtonMapping Resolve(ButtonMapping inherited) => Resolve(inherited, out _);

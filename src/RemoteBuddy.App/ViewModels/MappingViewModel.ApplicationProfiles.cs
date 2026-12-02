@@ -6,6 +6,7 @@ using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.ViewModels;
@@ -149,6 +150,9 @@ public partial class MappingViewModel
 
         string path = Path.GetFullPath(executablePath);
         string? familyName = packageFamilyName ?? InstalledApplicationCatalog.TryGetPackageFamilyName(path);
+        AppLogger.Info(
+            $"Adding app mapping: exe={path}, pfn={familyName ?? "<none>"}, suppliedPfn={packageFamilyName ?? "<none>"}",
+            "KeyMapping");
 
         var profile = device.ApplicationButtonProfiles
             .FirstOrDefault(candidate => candidate.Matches(path, familyName));

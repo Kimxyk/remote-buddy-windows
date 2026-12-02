@@ -180,7 +180,17 @@ public class ConfigService
                     foreach (var profile in dev.ApplicationButtonProfiles)
                     {
                         profile.Overrides ??= [];
-                        profile.PackageFamilyName ??= ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
+                        if (string.IsNullOrEmpty(profile.PackageFamilyName))
+                        {
+                            string? upgradedPfn = ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
+                            if (upgradedPfn != null)
+                            {
+                                profile.PackageFamilyName = upgradedPfn;
+                                AppLogger.Info(
+                                    $"Upgraded app mapping to PFN: exe={profile.ExecutablePath}, pfn={upgradedPfn}",
+                                    "KeyMapping");
+                            }
+                        }
                     }
                     if (dev.Mappings == null || dev.Mappings.Count == 0)
                     {

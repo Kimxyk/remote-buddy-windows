@@ -77,8 +77,13 @@ jobs:
           $zipName = "Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_x64.zip"
           $zipPath = "dist/release/$zipName"
           Compress-Archive -Path dist/publish/win-x64/* -DestinationPath $zipPath
-          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $zipName" | Set-Content -Path dist/release/SHA256SUMS.txt -Encoding ascii
+          $sourceZip = "dist/release/Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_source.zip"
+          scripts/New-WindowsSourcePackage.ps1 -ReleaseTag "${{ env.RELEASE_TAG }}" -BinaryPackage $zipPath -Destination $sourceZip
+          @($zipPath, $sourceZip) | ForEach-Object {
+            $file = $_
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)"
+          } | Set-Content -Path dist/release/SHA256SUMS.txt -Encoding ascii
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

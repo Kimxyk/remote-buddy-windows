@@ -1,0 +1,23 @@
+[
+  {
+    "name": "HIDMaestro",
+    "version": "2.3.0",
+    "repository": "hifihedgehog/HIDMaestro",
+    "commit": "eb2f2ce0260e80a6515910fcd080f4c6887bfbfc",
+    "sha256": "ecb7f7024842d6dd513fd59af15b4e1f3bbb1dc326c87c5b03c52a81b327fd21"
+  },
+  {
+    "name": "usbip-win2",
+    "version": "0.9.8.1",
+    "repository": "vadimgrn/usbip-win2",
+    "commit": "55e1fa7f0c2157017b02dc1f3236e98169a535e4",
+    "sha256": "8ede57738de77921695362741f69a310fd09e01c6e6fdf5b074f6442336553c2"
+  },
+  {
+    "name": "vcpkg",
+    "version": "usbip-win2 submodule",
+    "repository": "microsoft/vcpkg",
+    "commit": "127402f1c75bb3d5ff6bce04b285faa4930a5aca",
+    "sha256": "b3c20ce321065f5e166926df81cf73c3441b8d4aa7ed70b895d87f50f49af329"
+  }
+]

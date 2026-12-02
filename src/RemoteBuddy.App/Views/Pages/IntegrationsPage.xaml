@@ -39,12 +39,12 @@
                 <Button x:Name="HeaderFaqLinkButton"
                         Grid.Column="1"
                         Style="{StaticResource HeaderLinkButtonStyle}"
-                        Content="输入法生态与模式转换 (FAQ) ↗"
+                        Content="语音键触发与输入法集成 (FAQ) ↗"
                         VerticalAlignment="Top"
                         Margin="0,4,0,0"
                         Command="{Binding OpenFaqCommand}"
                         ToolTip="https://remote.zfdang.com/faq.html#input-methods"
-                        AutomationProperties.Name="输入法生态与模式转换 (FAQ)"/>
+                        AutomationProperties.Name="语音键触发与输入法集成 (FAQ)"/>
             </Grid>
 
             <!-- Top Status Panels -->

@@ -244,7 +244,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal bool ShouldSuppressAppsKey()
     {
-        if (ActiveOnboardingVm != null || IsMappingPreviewSuppressed() || !MappingVm.CustomMappingEnabled)
+        if (ActiveOnboardingVm != null || IsMappingPreviewSuppressed())
         {
             return false;
         }
@@ -322,7 +322,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         MappingVm = new MappingViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode), Navigate);
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
-        MappingVm.PropertyChanged += OnMappingSettingsChanged;
         IntegrationsVm = new IntegrationsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
         EnvironmentVm = new EnvironmentViewModel();
         EnvironmentVm.RetryEtwCaptureAction = RetryEtwCapture;
@@ -614,7 +613,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
         }
-        AppLogger.Info($"Remote shortcut configuration: addr=0x{device.BluetoothAddress:X12}, model={device.ModelType}, mappingsEnabled={MappingVm.CustomMappingEnabled}, tool={inputTool.Tool}, trigger={inputTool.TriggerMode}, voiceShortcut='{inputTool.Shortcut}', mappedShortcuts=[{string.Join(", ", shortcuts)}]", "MainViewModel");
+        AppLogger.Info($"Remote shortcut configuration: addr=0x{device.BluetoothAddress:X12}, model={device.ModelType}, tool={inputTool.Tool}, trigger={inputTool.TriggerMode}, voiceShortcut='{inputTool.Shortcut}', mappedShortcuts=[{string.Join(", ", shortcuts)}]", "MainViewModel");
     }
 
     private void CancelEtwTasks()
@@ -1296,12 +1295,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!MappingVm.CustomMappingEnabled)
-        {
-            LogButtonRoute("custom mapping disabled");
-            return;
-        }
-
         if (RemoteDevice.IsNativeKeyboardPassthroughButton(sourceDevice.ModelType, button))
         {
             LogButtonRoute("native keyboard passthrough");
@@ -1674,14 +1667,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnMappingSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(MappingViewModel.CustomMappingEnabled)) ResetGestures();
-    }
-
     private void ExecuteButtonAction(ulong address, RemoteButton button, ConfiguredButtonAction assignment)
     {
-        if (!_bluetoothManager.IsConnected || ActiveOnboardingVm != null || !MappingVm.CustomMappingEnabled) return;
+        if (!_bluetoothManager.IsConnected || ActiveOnboardingVm != null) return;
 
         switch (assignment.Action)
         {
@@ -1898,7 +1886,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();
-        MappingVm.PropertyChanged -= OnMappingSettingsChanged;
         DevicesVm.DevicesChanged -= OnDevicesChanged;
         DevicesVm.Dispose();
         _rawInputReceiver.Dispose();

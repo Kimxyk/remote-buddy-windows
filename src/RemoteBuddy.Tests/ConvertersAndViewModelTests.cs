@@ -1025,16 +1025,19 @@ public class ConvertersAndViewModelTests
 
             var intVm = new IntegrationsViewModel(config) { OpenUrlAction = opened.Add };
             using var devVm = new DevicesViewModel(config, bt) { OpenUrlAction = opened.Add };
+            var mappingVm = new MappingViewModel(config, null) { OpenUrlAction = opened.Add };
             var appVm = new AppIntegrationViewModel(config) { OpenUrlAction = opened.Add };
 
             intVm.OpenFaqCommand.Execute(null);
             devVm.OpenDeviceGuideCommand.Execute(null);
+            mappingVm.OpenFaqCommand.Execute(null);
             appVm.OpenFaqCommand.Execute(null);
 
             Assert.Equal(
                 [
                     "https://remote.zfdang.com/faq.html#input-methods",
                     "https://remote.zfdang.com/faq.html#hardware",
+                    "https://remote.zfdang.com/faq.html#button-mapping",
                     "https://remote.zfdang.com/faq.html#integrations"
                 ],
                 opened);

@@ -17,12 +17,12 @@
                 <Button x:Name="HeaderFaqLinkButton"
                         Grid.Column="1"
                         Style="{StaticResource HeaderLinkButtonStyle}"
-                        Content="应用集成与核心作用 (FAQ) ↗"
+                        Content="应用集成 (FAQ) ↗"
                         VerticalAlignment="Top"
                         Margin="0,4,0,0"
                         Command="{Binding OpenFaqCommand}"
                         ToolTip="https://remote.zfdang.com/faq.html#integrations"
-                        AutomationProperties.Name="应用集成与核心作用 (FAQ)"/>
+                        AutomationProperties.Name="应用集成 (FAQ)"/>
             </Grid>
 
             <!-- Introduction Card -->

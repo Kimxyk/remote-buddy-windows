@@ -284,19 +284,6 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     private bool _isMappingSelectionLocked = true;
 
-    private bool _customMappingEnabled;
-    public bool CustomMappingEnabled
-    {
-        get => _customMappingEnabled;
-        set
-        {
-            if (SetProperty(ref _customMappingEnabled, value))
-            {
-                _config.Update(cfg => cfg.CustomMappingEnabled = value);
-            }
-        }
-    }
-
     private bool _isVoiceActive;
     public bool IsVoiceActive
     {
@@ -480,7 +467,6 @@ public partial class MappingViewModel : ObservableObject
         _config = config;
         _openWizard = openWizard;
         _navigate = navigate;
-        _customMappingEnabled = config.Current.CustomMappingEnabled;
         SyncDevicesCollection();
         _selectedDevice = Devices.FirstOrDefault(d => d.Id == _config.Current.SelectedDeviceId);
         RefreshApplicationScopes();
@@ -505,8 +491,10 @@ public partial class MappingViewModel : ObservableObject
     [RelayCommand]
     public void OpenVoiceIntegration() => _navigate?.Invoke("Integrations");
 
+    internal Action<string> OpenUrlAction { get; set; } = AppLinks.OpenExternalUrl;
+
     [RelayCommand]
-    public void OpenDeviceGuide() => AppLinks.OpenExternalUrl(AppLinks.DevicesFaqUrl);
+    public void OpenFaq() => OpenUrlAction(AppLinks.ButtonMappingFaqUrl);
 
     partial void OnSelectedDeviceChanged(RemoteDevice? value)
     {

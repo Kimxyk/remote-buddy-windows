@@ -437,12 +437,17 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public void MainViewModel_MappingPress_IsolatedToSelectedDevice()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MainViewModel_MappingPress_IsolatedToSelectedDevice(bool hasObsoleteDisabledSetting)
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-mvm-map-iso-{Guid.NewGuid():N}.json");
         try
         {
+            if (hasObsoleteDisabledSetting)
+                File.WriteAllText(path, """{"CustomMappingEnabled":false}""");
+
             var config = new ConfigService(path);
             var g9n9n = new RemoteDevice
             {
@@ -1974,7 +1979,6 @@ public class MainViewModelTests
             config.Update(cfg =>
             {
                 cfg.InputTool.Shortcut = "Ctrl+F9";
-                cfg.CustomMappingEnabled = true;
                 cfg.Devices.Add(new RemoteDevice
                 {
                     Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N,
@@ -2184,10 +2188,7 @@ public class MainViewModelTests
             vm.IsModalConfirmationOpen = false;
             Assert.True(vm.ShouldSuppressAppsKey());
 
-            // Disabling custom mapping or disconnecting disables VK_APPS suppression
-            vm.MappingVm.CustomMappingEnabled = false;
-            Assert.False(vm.ShouldSuppressAppsKey());
-            vm.MappingVm.CustomMappingEnabled = true;
+            // Disconnecting disables VK_APPS suppression.
             bt.IsConnected = false;
             Assert.False(vm.ShouldSuppressAppsKey());
         }

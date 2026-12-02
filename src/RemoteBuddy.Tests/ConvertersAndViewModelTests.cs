@@ -805,13 +805,53 @@ public class ConvertersAndViewModelTests
                 TargetInputTool.Chatterfly,
                 TargetInputTool.Typeless,
                 TargetInputTool.WindowsDictation,
-                TargetInputTool.Custom
+                TargetInputTool.Custom,
+                TargetInputTool.WisprFlow
             ],
             Enum.GetValues<TargetInputTool>());
 
         var converter = new EnumToDisplayNameConverter();
         Assert.Equal("腾讯 Chatterfly", converter.Convert(TargetInputTool.Chatterfly, typeof(string), null, CultureInfo.InvariantCulture));
         Assert.Equal("其他语音工具", converter.Convert(TargetInputTool.Custom, typeof(string), null, CultureInfo.InvariantCulture));
+        Assert.Equal("Wispr Flow", converter.Convert(TargetInputTool.WisprFlow, typeof(string), null, CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void WisprFlowPreset_StagesHoldShortcutAndSavesAfterTranscriptionVerification()
+    {
+        string directory = Directory.CreateTempSubdirectory("rb-wispr-flow-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "config.json");
+            var config = new ConfigService(path);
+            var bluetooth = new DummyBluetoothManager();
+            using var wizard = new OnboardingViewModel(config, bluetooth, WizardMode.Integration);
+
+            wizard.ApplyPreset("WisprFlow");
+            Assert.Equal("Ctrl+Win", wizard.ShortcutText);
+            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            Assert.Contains("CABLE Output", wizard.InputToolSetupInstructions);
+            wizard.NextStep();
+
+            Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
+            Assert.Equal(TargetInputTool.WisprFlow, wizard.ActiveVerificationInputTool?.Tool);
+            Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            bluetooth.RaiseVoiceSessionEnded();
+            wizard.TranscriptionTestText = "测试转写";
+            wizard.IsTranscriptionVerified = true;
+            wizard.NextStep();
+            wizard.Complete();
+
+            var saved = new ConfigService(path).Current.InputTool;
+            Assert.Equal(TargetInputTool.WisprFlow, saved.Tool);
+            Assert.Equal("Ctrl+Win", saved.Shortcut);
+            Assert.Equal(VoiceTriggerMode.HoldToTalk, saved.TriggerMode);
+            Assert.Equal("Wispr Flow", new IntegrationsViewModel(config).CurrentToolDisplayName);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

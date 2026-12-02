@@ -481,6 +481,7 @@ public partial class IntegrationsViewModel : ObservableObject
         TargetInputTool.DoubaoInput => "豆包输入法 / 客户端",
         TargetInputTool.Chatterfly => "腾讯 Chatterfly",
         TargetInputTool.Typeless => "Typeless 智能转写",
+        TargetInputTool.WisprFlow => "Wispr Flow",
         TargetInputTool.WindowsDictation => "Windows 语音听写 (Win+H)",
         TargetInputTool.Custom => "其他语音工具",
         _ => "其他语音工具"
@@ -964,6 +965,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
                 TargetInputTool.DoubaoInput => "豆包输入法",
                 TargetInputTool.Chatterfly => "腾讯 Chatterfly",
                 TargetInputTool.Typeless => "Typeless",
+                TargetInputTool.WisprFlow => "Wispr Flow",
                 TargetInputTool.WindowsDictation => "Windows 听写",
                 TargetInputTool.Custom => "其他语音工具",
                 _ => "其他语音工具"

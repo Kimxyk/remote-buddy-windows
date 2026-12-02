@@ -46,6 +46,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public const string ChatterflyVoiceSetup = "安装并启动腾讯 Chatterfly，在「设置 → 语音设置」中将语音输入快捷键设为与 Remote Buddy 一致并开启「快捷键全局可用」，在「音频设置 → 麦克风」中选择 CABLE Output (VB-Audio Virtual Cable)。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会通过已签名的 USB/IP 虚拟键盘发送快捷键。";
 
+    public const string WisprFlowVoiceSetup = "启动 Wispr Flow 并完成它的设置。在「设置 → General → Microphone」中选择 CABLE Output (VB-Audio Virtual Cable)，并确认按住说话的快捷键与 Remote Buddy 一致（Windows 默认 Ctrl+Win）。以管理员身份运行 Remote Buddy，并选择「按住说话」。";
+
     public const string CustomVoiceSetup = "不限定具体语音输入工具：先在上方设定触发方式（按住说话 / 单击切换）与全局快捷键，确认目标工具的麦克风已设为 CABLE Output (VB-Audio Virtual Cable)，并以管理员身份运行 Remote Buddy；下一步将通过 USB/IP 虚拟键盘实测唤起工具并将语音转写文字写入检测框。";
 
     public static IReadOnlyList<VoiceShortcutOption> VoiceShortcutOptions { get; } =
@@ -54,7 +56,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         new("Ctrl+F5 — 微信输入法默认", "Ctrl+F5"),
         new("Win+H — Windows 语音听写", "Win+H"),
         new("Ctrl+Alt+V — Typeless 默认", "Ctrl+Alt+V"),
-        new("Ctrl+Win — 常见输入法快捷键", "Ctrl+Win"),
+        new("Ctrl+Win — Wispr Flow 默认", "Ctrl+Win"),
         new("右 Ctrl (RCtrl)", "RCtrl"),
         new("右 Shift (RShift)", "RShift"),
         new("左 Alt (LAlt)", "LAlt"),
@@ -113,6 +115,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         TargetInputTool.DoubaoInput => "豆包输入法 / 客户端",
         TargetInputTool.Chatterfly => "腾讯 Chatterfly",
         TargetInputTool.Typeless => "Typeless 智能转写",
+        TargetInputTool.WisprFlow => "Wispr Flow",
         TargetInputTool.WindowsDictation => "Windows 语音听写",
         TargetInputTool.Custom => "其他语音工具",
         _ => "其他语音工具"
@@ -260,6 +263,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         TargetInputTool.DoubaoInput => DoubaoVoiceSetup,
         TargetInputTool.Chatterfly => ChatterflyVoiceSetup,
         TargetInputTool.Typeless => "在 Typeless 中启用全局听写快捷键并保持与 Remote Buddy 一致，麦克风选为 CABLE Output (VB-Audio Virtual Cable)。默认快捷键 Ctrl+Alt+V。",
+        TargetInputTool.WisprFlow => WisprFlowVoiceSetup,
         TargetInputTool.WindowsDictation => "请将 CABLE Output 设为 Windows 默认麦克风，并选择「单击切换」配合快捷键 Win+H。",
         TargetInputTool.Custom => CustomVoiceSetup,
         _ => "请在目标输入工具中将麦克风选为 CABLE Output。"
@@ -842,6 +846,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 TargetInputTool.DoubaoInput => "RAlt",
                 TargetInputTool.Chatterfly => "Ctrl+Shift+V",
                 TargetInputTool.Typeless => "Ctrl+Alt+V",
+                TargetInputTool.WisprFlow => "Ctrl+Win",
                 TargetInputTool.WindowsDictation => "Win+H",
                 TargetInputTool.Custom => "Ctrl+Shift+V",
                 _ => "Ctrl+Shift+V"

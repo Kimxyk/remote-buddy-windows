@@ -58,6 +58,45 @@ public class G9N9NSmartToggleTests
         Assert.False(session.IsActive);
     }
 
+    [Theory]
+    [InlineData(699, 0x011B, true, true, false, true)]
+    [InlineData(700, 0x011B, false, true, false, false)]
+    [InlineData(999, 0x011B, false, true, false, false)]
+    [InlineData(1000, 0x011B, false, true, false, true)]
+    [InlineData(1290, 0x011B, false, true, false, true)]
+    [InlineData(1500, 0x011B, false, true, false, true)]
+    [InlineData(1501, 0x011B, false, true, false, false)]
+    [InlineData(1290, 0x011B, true, true, false, false)]
+    [InlineData(1290, 0x0110, false, true, false, false)]
+    [InlineData(1290, null, false, true, false, false)]
+    [InlineData(1290, 0x011B, false, false, false, false)]
+    [InlineData(1290, 0x011B, false, true, true, false)]
+    public void DelayedTap_ReopensOnlyForMatchingFirmwareWithoutAudio(
+        long elapsed, int? hidVersion, bool receivedAudio, bool isRemoteStop, bool localCloseRequested, bool expected)
+    {
+        var session = new G9N9NSmartToggleSession();
+        session.BeginPhysicalPress(5000);
+        if (receivedAudio) session.RecordAudioPacket();
+
+        bool reopened = session.TryBeginReopenOnPhysicalStop(
+            isRemoteStop, localCloseRequested, 5000 + elapsed, out _, out _, (ushort?)hidVersion);
+
+        Assert.Equal(expected, reopened);
+        Assert.Equal(expected, session.IsAwaitingReopen);
+    }
+
+    [Fact]
+    public void DelayedTap_AudioFromPreviousPressDoesNotPreventReopen()
+    {
+        var session = new G9N9NSmartToggleSession();
+        session.BeginPhysicalPress(1000);
+        session.RecordAudioPacket();
+        session.BeginPhysicalPress(5000);
+
+        Assert.True(session.RecordShortReleaseDuringPreparation(true, false, 6290, 0x011B));
+        Assert.True(session.ShouldReopenOnPhysicalStop(true, false, 6600, 0x011B));
+    }
+
     [Fact]
     public void SecondPressDuringHandsFree_RequestsClose()
     {

@@ -7,7 +7,8 @@ namespace RemoteBuddy.Core.Protocols;
 /// State machine for Chromecast G9N9N physical voice button smart-toggle mode:
 /// - Short press & release (&lt; 0.7s) keeps the voice session alive and triggers an ATVV MIC_OPEN (0x0C)
 ///   reopen so the user can speak hands-free until the next press.
-/// - Long press (&gt;= 0.7s) behaves as standard hold-to-talk and stops immediately on release.
+/// - HID 0x011B can report a quick tap 1.0–1.5s late without sending audio.
+/// - Other releases at or after 0.7s stop hold-to-talk.
 /// </summary>
 public sealed class G9N9NSmartToggleSession
 {
@@ -43,6 +44,7 @@ public sealed class G9N9NSmartToggleSession
 
     private long _startedAtMs = 0;
     private long? _physicalReleasedAtMs = null;
+    private bool _receivedAudioInPhysicalPress;
 
     public bool IsActive { get { lock (_lock) return _currentPhase != Phase.Idle; } }
     public bool IsAwaitingReopen { get { lock (_lock) return _currentPhase == Phase.AwaitingReopen; } }
@@ -62,39 +64,41 @@ public sealed class G9N9NSmartToggleSession
             _currentPhase = Phase.PhysicalPressed;
             _startedAtMs = nowMs;
             _physicalReleasedAtMs = null;
+            _receivedAudioInPhysicalPress = false;
         }
     }
 
-    public bool RecordShortReleaseDuringPreparation(bool isRemoteStop, bool localCloseRequested, long nowMs)
+    public void RecordAudioPacket()
     {
         lock (_lock)
         {
-            if (_currentPhase != Phase.PhysicalPressed || !isRemoteStop || localCloseRequested)
-                return false;
-
-            long releaseTime = _physicalReleasedAtMs ?? nowMs;
-            long elapsed = releaseTime - _startedAtMs;
-            if (elapsed >= 0 && elapsed < HoldThresholdMs)
-            {
-                _physicalReleasedAtMs = releaseTime;
-                return true;
-            }
-
-            return false;
+            if (_currentPhase == Phase.PhysicalPressed) _receivedAudioInPhysicalPress = true;
         }
     }
 
-    public bool ShouldReopenOnPhysicalStop(bool isRemoteStop, bool localCloseRequested, long nowMs)
+    public bool RecordShortReleaseDuringPreparation(bool isRemoteStop, bool localCloseRequested, long nowMs, ushort? hidVersion = null)
     {
         lock (_lock)
         {
-            if (_currentPhase != Phase.PhysicalPressed || !isRemoteStop || localCloseRequested)
-                return false;
+            if (!IsShortRelease(isRemoteStop, localCloseRequested, nowMs, hidVersion)) return false;
 
-            long releaseTime = _physicalReleasedAtMs ?? nowMs;
-            long elapsed = releaseTime - _startedAtMs;
-            return elapsed >= 0 && elapsed < HoldThresholdMs;
+            _physicalReleasedAtMs ??= nowMs;
+            return true;
         }
+    }
+
+    public bool ShouldReopenOnPhysicalStop(bool isRemoteStop, bool localCloseRequested, long nowMs, ushort? hidVersion = null)
+    {
+        lock (_lock) return IsShortRelease(isRemoteStop, localCloseRequested, nowMs, hidVersion);
+    }
+
+    private bool IsShortRelease(bool isRemoteStop, bool localCloseRequested, long nowMs, ushort? hidVersion)
+    {
+        if (_currentPhase != Phase.PhysicalPressed || !isRemoteStop || localCloseRequested) return false;
+
+        long elapsed = (_physicalReleasedAtMs ?? nowMs) - _startedAtMs;
+        return elapsed is >= 0 and < HoldThresholdMs ||
+            (hidVersion == 0x011B && !_receivedAudioInPhysicalPress && elapsed is >= 1000 and <= 1500);
     }
 
     public bool TryBeginReopenOnPhysicalStop(bool isRemoteStop, bool localCloseRequested, long nowMs, out ulong generation)
@@ -105,19 +109,14 @@ public sealed class G9N9NSmartToggleSession
         bool localCloseRequested,
         long nowMs,
         out ulong generation,
-        out Phase phaseBeforeDecision)
+        out Phase phaseBeforeDecision,
+        ushort? hidVersion = null)
     {
         lock (_lock)
         {
             generation = _generation;
             phaseBeforeDecision = _currentPhase;
-            if (_currentPhase != Phase.PhysicalPressed || !isRemoteStop || localCloseRequested)
-                return false;
-
-            long releaseTime = _physicalReleasedAtMs ?? nowMs;
-            long elapsed = releaseTime - _startedAtMs;
-            if (elapsed < 0 || elapsed >= HoldThresholdMs)
-                return false;
+            if (!IsShortRelease(isRemoteStop, localCloseRequested, nowMs, hidVersion)) return false;
 
             _generation++;
             _currentPhase = Phase.AwaitingReopen;
@@ -207,6 +206,7 @@ public sealed class G9N9NSmartToggleSession
             _currentPhase = Phase.Idle;
             _startedAtMs = 0;
             _physicalReleasedAtMs = null;
+            _receivedAudioInPhysicalPress = false;
         }
     }
 }

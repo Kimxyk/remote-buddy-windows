@@ -532,7 +532,9 @@ public sealed class WasapiAudioPlayer : IDisposable
                 var wasapiOut = new WasapiOut(device, AudioClientShareMode.Shared, useEventSync: true, latency: 20);
                 var waveProvider = new BufferedWaveProvider(_format)
                 {
-                    BufferDuration = TimeSpan.FromMilliseconds(500),
+                    // Keep extra headroom for focus and shortcut dispatch. The read
+                    // provider still releases playback at its usual pre-roll threshold.
+                    BufferDuration = TimeSpan.FromMilliseconds(_dispatchAllowed ? 500 : 750),
                     DiscardOnBufferOverflow = true
                 };
                 var preRollProvider = new PreRollWaveProvider(waveProvider, DefaultPreRollBytes, _dispatchAllowed);

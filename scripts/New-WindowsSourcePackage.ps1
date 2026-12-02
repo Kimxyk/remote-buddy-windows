@@ -43,17 +43,24 @@ try {
     foreach ($source in $inputs) {
         $name = "$($source.name).tar.gz"
         $archive = Join-Path $stage $name
-        $url = "https://codeload.github.com/$($source.repository)/tar.gz/$($source.commit)"
-        Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 60 -MaximumRetryCount 2 -RetryIntervalSec 2
-        $digest = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
-        if ($digest -cne $source.sha256) {
-            throw "SHA-256 mismatch for $($source.name) at $($source.commit)."
+        $upstream = "https://github.com/$($source.repository)"
+        $checkout = Join-Path $stage "$($source.name)-git"
+        git init --quiet $checkout
+        if ($LASTEXITCODE -ne 0) { throw "Unable to initialize source fetch for $($source.name)." }
+        git -C $checkout fetch --quiet --depth=1 --no-tags "$upstream.git" $source.commit
+        if ($LASTEXITCODE -ne 0) { throw "Unable to fetch $($source.name) at $($source.commit)." }
+        $fetchedCommit = git -C $checkout rev-parse 'FETCH_HEAD^{commit}'
+        if ($LASTEXITCODE -ne 0 -or $fetchedCommit -cne $source.commit) {
+            throw "Commit mismatch for $($source.name)."
         }
+        git -C $checkout archive --format=tar.gz "--prefix=$($source.name)-$fetchedCommit/" "--output=$archive" $fetchedCommit
+        if ($LASTEXITCODE -ne 0) { throw "Unable to archive $($source.name)." }
+        $digest = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
         $sources += [ordered]@{
             name = $source.name
             version = $source.version
             commit = $source.commit
-            source = $url
+            source = "$upstream/tree/$fetchedCommit"
             archive = $name
             sha256 = $digest
         }

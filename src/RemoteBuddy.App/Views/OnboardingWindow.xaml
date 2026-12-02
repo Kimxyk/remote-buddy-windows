@@ -140,81 +140,85 @@
             </StackPanel>
 
             <!-- Step 6: IME Tool Configuration -->
-            <StackPanel x:Name="Step6Panel" Visibility="Collapsed">
-                <TextBlock Text="配置目标语音输入工具" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,10"/>
-                <TextBlock Text="选择语音输入工具，然后确认两边的快捷键一致。" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
+            <ScrollViewer x:Name="Step6Panel" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Text="配置目标语音输入工具" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                    <TextBlock Text="选择语音输入工具，再按下方步骤配置。" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
 
-                <WrapPanel Margin="0,0,0,14">
-                    <Button Content="微信输入法" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="WeChatInput"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=WeChatInput}"/>
-                    <Button Content="豆包输入法" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="DoubaoInput"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=DoubaoInput}"/>
-                    <Button Content="腾讯 Chatterfly" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="Chatterfly"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Chatterfly}"/>
-                    <Button Content="Typeless" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="Typeless"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Typeless}"/>
-                    <Button Content="Wispr Flow" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="WisprFlow"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=WisprFlow}"/>
-                    <Button Content="Windows 听写 (Win+H)" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="WindowsDictation"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=WindowsDictation}"/>
-                    <Button Content="其他语音工具" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="Custom"
-                            Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Custom}"/>
-                </WrapPanel>
+                    <WrapPanel Margin="0,0,0,14">
+                        <Button Content="微信输入法" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="WeChatInput"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=WeChatInput}"/>
+                        <Button Content="豆包输入法" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="DoubaoInput"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=DoubaoInput}"/>
+                        <Button Content="腾讯 Chatterfly" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="Chatterfly"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Chatterfly}"/>
+                        <Button Content="Typeless" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="Typeless"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Typeless}"/>
+                        <Button Content="Wispr Flow" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="WisprFlow"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=WisprFlow}"/>
+                        <Button Content="Windows 听写 (Win+H)" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="WindowsDictation"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=WindowsDictation}"/>
+                        <Button Content="其他语音工具" Margin="0,0,8,8" Command="{Binding ApplyPresetCommand}" CommandParameter="Custom"
+                                Background="{Binding SelectedTool, Converter={StaticResource EqualValueToBrushConverter}, ConverterParameter=Custom}"/>
+                    </WrapPanel>
 
-                <Border Background="{StaticResource CardBackgroundBrush}" Padding="14" CornerRadius="6" Margin="0,0,0,14">
-                    <StackPanel>
-                        <TextBlock Text="语音键触发方式" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                            <RadioButton Content="按住说话" GroupName="VoiceTrigger" IsChecked="{Binding IsHoldToTalk}" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,20,0"/>
-                            <RadioButton Content="单击切换" GroupName="VoiceTrigger" IsChecked="{Binding IsClickToToggle}" Foreground="{StaticResource PrimaryTextBrush}"/>
-                        </StackPanel>
-                        <TextBlock Text="当前语音触发快捷键：" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
-                        <ComboBox ItemsSource="{x:Static vm:OnboardingViewModel.VoiceShortcutOptions}"
-                                  SelectedItem="{Binding SelectedShortcutOption, Mode=TwoWay}"
-                                  DisplayMemberPath="Label"
-                                  Width="320" HorizontalAlignment="Left" Margin="0,0,0,10"
-                                  AutomationProperties.Name="语音触发快捷键预设"/>
-                        <StackPanel Margin="0,0,0,10"
-                                    Visibility="{Binding ShowShortcutEditor, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBox Text="{Binding ShortcutText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Width="210" Background="#1E1E1E" Foreground="#FFF" Padding="8,5"
-                                         VerticalContentAlignment="Center"
-                                         AutomationProperties.Name="自定义语音快捷键"/>
-                                <ToggleButton x:Name="VoiceShortcutRecordButton" Margin="10,0,0,0" Padding="14,5"
-                                              ToolTip="点击后直接按下快捷键，按 Esc 取消录制"
-                                              InputMethod.IsInputMethodEnabled="False"
-                                              Checked="OnVoiceShortcutRecordChecked"
-                                              PreviewKeyDown="OnVoiceShortcutRecordKeyDown"
-                                              PreviewKeyUp="OnVoiceShortcutRecordKeyUp"
-                                              LostKeyboardFocus="OnVoiceShortcutRecordLostFocus">
-                                    <ToggleButton.Style>
-                                        <Style TargetType="ToggleButton">
-                                            <Setter Property="Content" Value="🎙️ 录制快捷键"/>
-                                            <Setter Property="Background" Value="#3E3E42"/>
-                                            <Setter Property="Foreground" Value="#FFFFFF"/>
-                                            <Setter Property="BorderBrush" Value="#555555"/>
-                                            <Setter Property="BorderThickness" Value="1"/>
-                                            <Setter Property="Cursor" Value="Hand"/>
-                                            <Style.Triggers>
-                                                <Trigger Property="IsChecked" Value="True">
-                                                    <Setter Property="Content" Value="请按下快捷键..."/>
-                                                    <Setter Property="Background" Value="#007ACC"/>
-                                                    <Setter Property="BorderBrush" Value="#0098FF"/>
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </ToggleButton.Style>
-                                </ToggleButton>
+                    <Border Background="{StaticResource CardBackgroundBrush}" Padding="14" CornerRadius="6" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceKeySettingsTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                            <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceTriggerModeLabel}" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <RadioButton Content="按住说话" GroupName="VoiceTrigger" IsChecked="{Binding IsHoldToTalk}" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,20,0"/>
+                                <RadioButton Content="单击切换" GroupName="VoiceTrigger" IsChecked="{Binding IsClickToToggle}" Foreground="{StaticResource PrimaryTextBrush}"/>
                             </StackPanel>
-                            <TextBlock Text="支持单个修饰键（如右 Alt / 右 Ctrl）或组合键（如 Ctrl+F5），按 Esc 取消录制。"
-                                       FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="{x:Static vm:OnboardingViewModel.VoiceShortcutLabel}" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                            <ComboBox ItemsSource="{x:Static vm:OnboardingViewModel.VoiceShortcutOptions}"
+                                      SelectedItem="{Binding SelectedShortcutOption, Mode=TwoWay}"
+                                      DisplayMemberPath="Label"
+                                      Width="320" HorizontalAlignment="Left" Margin="0,0,0,10"
+                                      AutomationProperties.Name="{x:Static vm:OnboardingViewModel.VoiceShortcutLabel}"/>
+                            <StackPanel Margin="0,0,0,10"
+                                        Visibility="{Binding ShowShortcutEditor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox Text="{Binding ShortcutText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="210" Background="#1E1E1E" Foreground="#FFF" Padding="8,5"
+                                             VerticalContentAlignment="Center"
+                                             AutomationProperties.Name="自定义语音快捷键"/>
+                                    <ToggleButton x:Name="VoiceShortcutRecordButton" Margin="10,0,0,0" Padding="14,5"
+                                                  ToolTip="点击后直接按下快捷键，按 Esc 取消录制"
+                                                  InputMethod.IsInputMethodEnabled="False"
+                                                  Checked="OnVoiceShortcutRecordChecked"
+                                                  PreviewKeyDown="OnVoiceShortcutRecordKeyDown"
+                                                  PreviewKeyUp="OnVoiceShortcutRecordKeyUp"
+                                                  LostKeyboardFocus="OnVoiceShortcutRecordLostFocus">
+                                        <ToggleButton.Style>
+                                            <Style TargetType="ToggleButton">
+                                                <Setter Property="Content" Value="🎙️ 录制快捷键"/>
+                                                <Setter Property="Background" Value="#3E3E42"/>
+                                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                                <Setter Property="BorderBrush" Value="#555555"/>
+                                                <Setter Property="BorderThickness" Value="1"/>
+                                                <Setter Property="Cursor" Value="Hand"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter Property="Content" Value="请按下快捷键..."/>
+                                                        <Setter Property="Background" Value="#007ACC"/>
+                                                        <Setter Property="BorderBrush" Value="#0098FF"/>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ToggleButton.Style>
+                                    </ToggleButton>
+                                </StackPanel>
+                                <TextBlock Text="支持单个修饰键（如右 Alt / 右 Ctrl）或组合键（如 Ctrl+F5），按 Esc 取消录制。"
+                                           FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <TextBlock Text="语音输入工具设置" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{Binding InputToolSetupInstructions}" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" FontSize="12" LineHeight="18"/>
                         </StackPanel>
-                        <TextBlock Text="语音输入工具设置" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,4"/>
-                        <TextBlock Text="{Binding InputToolSetupInstructions}" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" FontSize="12"/>
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- Step 7: Live Transcription Verification -->
             <StackPanel x:Name="Step7Panel" Visibility="Collapsed">

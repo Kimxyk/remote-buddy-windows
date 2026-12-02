@@ -366,7 +366,6 @@ public class AppConfig
     public bool HasSkippedOnboarding { get; set; }
     [JsonIgnore]
     public bool NeedsInitialOnboarding => !HasCompletedOnboarding && !HasSkippedOnboarding;
-    public bool CustomMappingEnabled { get; set; } = true;
 
     public InputToolConfig InputTool { get; set; } = new();
     public List<RemoteDevice> Devices { get; set; } = new();

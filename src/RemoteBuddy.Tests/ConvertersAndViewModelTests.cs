@@ -9,6 +9,7 @@ using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Audio;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -181,6 +182,32 @@ public class ConvertersAndViewModelTests
         Assert.Equal(readings, second.HardwareInformation);
         bluetooth.SetConnectedDeviceInformation(null);
         Assert.Null(second.HardwareInformation);
+    }
+
+    [Fact]
+    public void DeviceDetails_UseHidIdentityWhenBluetoothReadingsAreUnavailableOrIncomplete()
+    {
+        var hid = new HidDeviceInfo("hid-path", 1, 6, 8)
+        {
+            VendorId = 0x18D1,
+            ProductId = 0x9450,
+            VersionNumber = 0x0110
+        };
+
+        var hidOnly = DevicesViewModel.AddHidIdentity(2, null, hid);
+        Assert.NotNull(hidOnly);
+        Assert.Equal(2UL, hidOnly.BluetoothAddress);
+        Assert.Equal("18D1 / 9450", hidOnly.VendorProductId);
+        Assert.Equal("0x0110", hidOnly.HidVersionText);
+
+        var bluetooth = new RemoteDeviceInformation(2, FirmwareRevision: "26.2", ProductVersion: 0x011B);
+        var combined = DevicesViewModel.AddHidIdentity(2, bluetooth, hid);
+        Assert.Equal("18D1 / 9450", combined?.VendorProductId);
+        Assert.Equal("0x011B", combined?.HidVersionText);
+        Assert.Equal("26.2", combined?.FirmwareRevision);
+
+        var otherIdentity = bluetooth with { PnpId = (0x1234, 0x5678), ProductVersion = null };
+        Assert.Equal(otherIdentity, DevicesViewModel.AddHidIdentity(2, otherIdentity, hid));
     }
 
     [Fact]
@@ -721,7 +748,7 @@ public class ConvertersAndViewModelTests
     [Theory]
     [InlineData(CableOutputReadiness.Missing, "录音端缺失")]
     [InlineData(CableOutputReadiness.Disabled, "录音端已禁用")]
-    public void CableOutputMissingOrDisabled_UpdatesEnvironmentIntegrationsGeneralAndOnboardingViews(
+    public void CableOutputMissingOrDisabled_UpdatesEnvironmentGeneralAndOnboardingViews(
         CableOutputReadiness outputState,
         string expectedBadgeText)
     {
@@ -740,9 +767,6 @@ public class ConvertersAndViewModelTests
             Assert.Equal("#FFB347", envVm.DriverStatusBadgeColor);
             Assert.Contains("CABLE Output", envVm.StatusDescription);
 
-            var intVm = new IntegrationsViewModel(config);
-            Assert.Equal("#FFB347", intVm.VirtualCableStatusBrush);
-            Assert.Contains("CABLE Output", intVm.VirtualCableStatusDescription);
 
             using var genVm = new GeneralViewModel(config, bt, () => { }, _ => { });
             Assert.False(genVm.PermissionsReady);
@@ -816,10 +840,40 @@ public class ConvertersAndViewModelTests
         Assert.Equal("Wispr Flow", converter.Convert(TargetInputTool.WisprFlow, typeof(string), null, CultureInfo.InvariantCulture));
     }
 
-    [Fact]
-    public void WisprFlowPreset_StagesHoldShortcutAndSavesAfterTranscriptionVerification()
+    [Theory]
+    [InlineData(TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, "快捷键全局生效")]
+    [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.HoldToTalk, "持续模式")]
+    [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.HoldToTalk, "快捷键全局可用")]
+    [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.ClickToToggle, "保持运行")]
+    [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "登录 Flow")]
+    [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "系统热键")]
+    [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "如果工具提供")]
+    public void VoiceToolPreset_ShowsFourToolSpecificStepsAndAppliesTheRecommendedMode(
+        TargetInputTool tool, VoiceTriggerMode triggerMode, string globalHint)
     {
-        string directory = Directory.CreateTempSubdirectory("rb-wispr-flow-").FullName;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-guide-{Guid.NewGuid():N}.json"));
+        using var wizard = new OnboardingViewModel(config, new DummyBluetoothManager(), WizardMode.Integration);
+        wizard.TriggerMode = triggerMode == VoiceTriggerMode.HoldToTalk
+            ? VoiceTriggerMode.ClickToToggle
+            : VoiceTriggerMode.HoldToTalk;
+
+        wizard.ApplyPreset(tool.ToString());
+
+        Assert.Equal(triggerMode, wizard.TriggerMode);
+        Assert.Collection(wizard.InputToolSetupInstructions.Split('\n'),
+            line => Assert.StartsWith("1. 触发模式", line),
+            line => Assert.StartsWith("2. 热键", line),
+            line => { Assert.StartsWith("3. 全局唤起", line); Assert.Contains(globalHint, line); },
+            line => { Assert.StartsWith("4. 麦克风", line); Assert.Contains("CABLE Output", line); });
+    }
+
+    [Theory]
+    [InlineData(TargetInputTool.WisprFlow, "Ctrl+Win", VoiceTriggerMode.HoldToTalk, "Wispr Flow")]
+    [InlineData(TargetInputTool.Typeless, "Ctrl+Alt+V", VoiceTriggerMode.ClickToToggle, "Typeless 智能转写")]
+    public void VoiceToolPreset_StagesShortcutAndTriggerModeUntilTranscriptionVerification(
+        TargetInputTool tool, string shortcut, VoiceTriggerMode triggerMode, string displayName)
+    {
+        string directory = Directory.CreateTempSubdirectory("rb-voice-tool-preset-").FullName;
         try
         {
             string path = Path.Combine(directory, "config.json");
@@ -827,14 +881,14 @@ public class ConvertersAndViewModelTests
             var bluetooth = new DummyBluetoothManager();
             using var wizard = new OnboardingViewModel(config, bluetooth, WizardMode.Integration);
 
-            wizard.ApplyPreset("WisprFlow");
-            Assert.Equal("Ctrl+Win", wizard.ShortcutText);
-            Assert.Equal(VoiceTriggerMode.HoldToTalk, wizard.TriggerMode);
+            wizard.ApplyPreset(tool.ToString());
+            Assert.Equal(shortcut, wizard.ShortcutText);
+            Assert.Equal(triggerMode, wizard.TriggerMode);
             Assert.Contains("CABLE Output", wizard.InputToolSetupInstructions);
             wizard.NextStep();
 
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
-            Assert.Equal(TargetInputTool.WisprFlow, wizard.ActiveVerificationInputTool?.Tool);
+            Assert.Equal(tool, wizard.ActiveVerificationInputTool?.Tool);
             Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
             bluetooth.RaiseVoiceSessionEnded();
             wizard.TranscriptionTestText = "测试转写";
@@ -843,10 +897,10 @@ public class ConvertersAndViewModelTests
             wizard.Complete();
 
             var saved = new ConfigService(path).Current.InputTool;
-            Assert.Equal(TargetInputTool.WisprFlow, saved.Tool);
-            Assert.Equal("Ctrl+Win", saved.Shortcut);
-            Assert.Equal(VoiceTriggerMode.HoldToTalk, saved.TriggerMode);
-            Assert.Equal("Wispr Flow", new IntegrationsViewModel(config).CurrentToolDisplayName);
+            Assert.Equal(tool, saved.Tool);
+            Assert.Equal(shortcut, saved.Shortcut);
+            Assert.Equal(triggerMode, saved.TriggerMode);
+            Assert.Equal(displayName, new IntegrationsViewModel(config).CurrentToolDisplayName);
         }
         finally
         {
@@ -971,16 +1025,19 @@ public class ConvertersAndViewModelTests
 
             var intVm = new IntegrationsViewModel(config) { OpenUrlAction = opened.Add };
             using var devVm = new DevicesViewModel(config, bt) { OpenUrlAction = opened.Add };
+            var mappingVm = new MappingViewModel(config, null) { OpenUrlAction = opened.Add };
             var appVm = new AppIntegrationViewModel(config) { OpenUrlAction = opened.Add };
 
             intVm.OpenFaqCommand.Execute(null);
             devVm.OpenDeviceGuideCommand.Execute(null);
+            mappingVm.OpenFaqCommand.Execute(null);
             appVm.OpenFaqCommand.Execute(null);
 
             Assert.Equal(
                 [
                     "https://remote.zfdang.com/faq.html#input-methods",
                     "https://remote.zfdang.com/faq.html#hardware",
+                    "https://remote.zfdang.com/faq.html#button-mapping",
                     "https://remote.zfdang.com/faq.html#integrations"
                 ],
                 opened);
@@ -1002,7 +1059,7 @@ public class ConvertersAndViewModelTests
                         ["BoolToConnectionTextConverter"] = new BoolToConnectionTextConverter(),
                         ["EqualValueToVisibilityConverter"] = new EqualValueToVisibilityConverter(),
                         ["GainToDbTextConverter"] = new GainToDbTextConverter(),
-                        ["BatteryVisibilityConverter"] = new BatteryVisibilityConverter(),
+                        ["BatteryLevelDisplayConverter"] = new BatteryLevelDisplayConverter(),
                         ["HeaderLinkButtonStyle"] = new System.Windows.Style(typeof(System.Windows.Controls.Button))
                     };
 

@@ -9,6 +9,7 @@ internal static class AppLinks
     internal const string GitHubUrl = "https://github.com/zfdang/remote-buddy-windows";
     internal const string DevicesFaqUrl = "https://remote.zfdang.com/faq.html#hardware";
     internal const string InputMethodsFaqUrl = "https://remote.zfdang.com/faq.html#input-methods";
+    internal const string ButtonMappingFaqUrl = "https://remote.zfdang.com/faq.html#button-mapping";
     internal const string ApplicationIntegrationFaqUrl = "https://remote.zfdang.com/faq.html#integrations";
 
     internal static void OpenExternalUrl(string? url)

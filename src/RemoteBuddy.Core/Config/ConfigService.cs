@@ -180,16 +180,29 @@ public class ConfigService
                     foreach (var profile in dev.ApplicationButtonProfiles)
                     {
                         profile.Overrides ??= [];
+                        string? derivedPfn = ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
                         if (string.IsNullOrEmpty(profile.PackageFamilyName))
                         {
-                            string? upgradedPfn = ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
-                            if (upgradedPfn != null)
+                            if (derivedPfn != null)
                             {
-                                profile.PackageFamilyName = upgradedPfn;
+                                profile.PackageFamilyName = derivedPfn;
                                 AppLogger.Info(
-                                    $"Upgraded app mapping to PFN: exe={profile.ExecutablePath}, pfn={upgradedPfn}",
+                                    $"Upgraded app mapping to PFN: exe={profile.ExecutablePath}, pfn={derivedPfn}",
                                     "KeyMapping");
                             }
+                        }
+                        else if (profile.PackageFamilyName.Contains("__", StringComparison.Ordinal) &&
+                                 derivedPfn != null &&
+                                 !string.Equals(profile.PackageFamilyName, derivedPfn, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // Older builds stored the whole WindowsApps folder name
+                            // ({Name}_{Version}_{Arch}__{PublisherId}) as the PFN, which
+                            // never matches GetPackageFamilyName at runtime.
+                            AppLogger.Info(
+                                $"Repaired stale app mapping PFN: exe={profile.ExecutablePath}, " +
+                                $"from={profile.PackageFamilyName}, to={derivedPfn}",
+                                "KeyMapping");
+                            profile.PackageFamilyName = derivedPfn;
                         }
                     }
                     if (dev.Mappings == null || dev.Mappings.Count == 0)
@@ -444,6 +457,8 @@ public class ConfigService
             MinimizeToTrayOnClose = source.MinimizeToTrayOnClose,
             ReceiveUpdateNotifications = source.ReceiveUpdateNotifications,
             DiagnosticLoggingEnabled = source.DiagnosticLoggingEnabled,
+            HideAllActionFeedback = source.HideAllActionFeedback,
+            HideSuccessActionFeedback = source.HideSuccessActionFeedback,
             HasCompletedOnboarding = source.HasCompletedOnboarding,
             HasSkippedOnboarding = source.HasSkippedOnboarding,
             VoiceAutoStopMinutes = source.VoiceAutoStopMinutes,

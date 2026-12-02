@@ -373,6 +373,8 @@ public class AppConfig
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool ReceiveUpdateNotifications { get; set; } = true;
     public bool DiagnosticLoggingEnabled { get; set; } = true;
+    public bool HideAllActionFeedback { get; set; } = false;
+    public bool HideSuccessActionFeedback { get; set; } = true;
     public bool HasCompletedOnboarding { get; set; } = false;
     public bool HasSkippedOnboarding { get; set; }
     [JsonIgnore]

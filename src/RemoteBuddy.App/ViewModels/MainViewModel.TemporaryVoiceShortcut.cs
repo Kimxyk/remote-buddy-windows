@@ -24,9 +24,10 @@ public partial class MainViewModel
     private void ToggleTemporaryVoiceShortcut(string? shortcut)
     {
         string action = ButtonActionCatalog.GetDisplayName(ButtonAction.TemporaryVoiceShortcut);
+        string actionId = nameof(ButtonAction.TemporaryVoiceShortcut);
         if (string.IsNullOrWhiteSpace(shortcut) || !NativeInputSender.TryParseShortcut(shortcut, out _, out _))
         {
-            ActionFeedback.ReportFailure(action, "请先在按键映射中设置有效的备用语音快捷键。");
+            ActionFeedbackCenter.RecordFailure(actionId, action, "请先在按键映射中设置有效的备用语音快捷键。");
             return;
         }
 
@@ -40,9 +41,9 @@ public partial class MainViewModel
             _temporaryVoiceShortcutTimer?.Stop();
             OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
             if (cancelled)
-                ActionFeedback.ReportStatus(action, "已取消待切换的语音快捷键。");
+                ActionFeedbackCenter.RecordStatus(actionId, action, "已取消待切换的语音快捷键。");
             else if (matchesDefault)
-                ActionFeedback.ReportFailure(action, "备用快捷键与默认语音快捷键相同。");
+                ActionFeedbackCenter.RecordFailure(actionId, action, "备用快捷键与默认语音快捷键相同。");
             return;
         }
 
@@ -51,7 +52,7 @@ public partial class MainViewModel
         if (_pendingTemporaryVoiceShortcut == null) return;
 
         OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
-        ActionFeedback.ReportStatus(action, TemporaryVoiceShortcutStatus!);
+        ActionFeedbackCenter.RecordStatus(actionId, action, TemporaryVoiceShortcutStatus!);
         if (System.Windows.Application.Current?.Dispatcher is { } dispatcher)
         {
             // An opening attempt can return to Idle without raising VoiceSessionEnded.
@@ -83,7 +84,9 @@ public partial class MainViewModel
         _temporaryVoiceShortcutTimer?.Stop();
         UpdateVoiceKeyGuard();
         OnPropertyChanged(nameof(TemporaryVoiceShortcutStatus));
-        ActionFeedback.ReportStatus(ButtonActionCatalog.GetDisplayName(ButtonAction.TemporaryVoiceShortcut),
+        ActionFeedbackCenter.RecordStatus(
+            nameof(ButtonAction.TemporaryVoiceShortcut),
+            ButtonActionCatalog.GetDisplayName(ButtonAction.TemporaryVoiceShortcut),
             TemporaryVoiceShortcutStatus ?? $"已恢复默认语音快捷键：{_configService.Current.InputTool.Shortcut}");
     }
 

@@ -22,7 +22,29 @@
                 </DockPanel>
             </Border>
 
-            <!-- Card 2: Startup & Tray Preferences -->
+            <!-- Card 2: Action Feedback -->
+            <Border Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
+                <StackPanel>
+                    <TextBlock Text="动作执行结果提示" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,14"/>
+                    <CheckBox Content="关闭所有提示" IsChecked="{Binding HideAllActionFeedback, Mode=TwoWay}" Foreground="#FFF" Margin="0,0,0,12"/>
+                    <CheckBox Content="关闭成功提示" IsChecked="{Binding HideSuccessActionFeedback, Mode=TwoWay}"
+                              IsEnabled="{Binding IsSuccessActionFeedbackToggleEnabled}" Foreground="#FFF" Margin="0,0,0,12">
+                        <CheckBox.Style>
+                            <Style TargetType="CheckBox">
+                                <Style.Triggers>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Opacity" Value="0.45"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </CheckBox.Style>
+                    </CheckBox>
+                    <TextBlock Text="“关闭所有提示”隐藏成功和失败；“关闭成功提示”只隐藏成功。动作仍会执行，诊断日志仍会记录。"
+                               FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Card 3: Startup & Tray Preferences -->
             <Border Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource BorderColorBrush}" BorderThickness="1" CornerRadius="8" Padding="20" Margin="0,0,0,18">
                 <StackPanel>
                     <TextBlock Text="常规偏好" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource PrimaryTextBrush}" Margin="0,0,0,14"/>

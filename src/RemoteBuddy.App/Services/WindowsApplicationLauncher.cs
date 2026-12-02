@@ -190,7 +190,10 @@ internal static class WindowsApplicationLauncher
         }
     }
 
-    public static bool LaunchOrActivatePreset(PresetApplication app, Action? activateRemoteBuddy = null)
+    public static bool LaunchOrActivatePreset(
+        PresetApplication app,
+        Action? activateRemoteBuddy = null,
+        Action<string>? showFailure = null)
     {
         if (app == PresetApplication.RemoteBuddy)
         {
@@ -198,9 +201,10 @@ internal static class WindowsApplicationLauncher
             return true;
         }
 
+        showFailure ??= reason => ActionFeedback.ReportFailure("打开应用", reason);
         if (!PresetSpecs.TryGetValue(app, out var spec))
         {
-            ActionFeedback.ReportFailure("打开应用", "该应用的启动配置不可用，请重新选择按键动作。");
+            showFailure("该应用的启动配置不可用，请重新选择按键动作。");
             return false;
         }
 
@@ -214,32 +218,35 @@ internal static class WindowsApplicationLauncher
         {
             if (!string.IsNullOrWhiteSpace(spec.UriFallback))
             {
-                return OpenUrl(spec.UriFallback);
+                return OpenUrl(spec.UriFallback, showFailure);
             }
             AppLogger.Warn($"Preset application not found: {app}", "WindowsApplicationLauncher");
-            ActionFeedback.ReportFailure("打开应用", $"找不到 {app}。请确认该应用已安装。");
+            showFailure($"找不到 {app}。请确认该应用已安装。");
             return false;
         }
 
-        return OpenApplicationTarget(launchTarget);
+        return OpenApplicationTarget(launchTarget, showFailure);
     }
 
-    public static bool LaunchOrActivateCustom(CustomApplicationProfile? profile)
+    public static bool LaunchOrActivateCustom(
+        CustomApplicationProfile? profile,
+        Action<string>? showFailure = null)
     {
+        showFailure ??= reason => ActionFeedback.ReportFailure("打开自定义应用", reason);
         if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath))
         {
-            ActionFeedback.ReportFailure("打开自定义应用", "请在按键映射中重新选择要打开的应用。");
+            showFailure("请在按键映射中重新选择要打开的应用。");
             return false;
         }
         if (!File.Exists(profile.ExecutablePath))
         {
             AppLogger.Warn($"Custom application executable missing: {profile.ExecutablePath}", "WindowsApplicationLauncher");
-            ActionFeedback.ReportFailure("打开自定义应用", "找不到已配置的程序文件。请检查应用是否已移动或卸载。");
+            showFailure("找不到已配置的程序文件。请检查应用是否已移动或卸载。");
             return false;
         }
 
         string processName = Path.GetFileNameWithoutExtension(profile.ExecutablePath);
-        bool launched = TryActivateRunningProcess([processName]) || OpenApplicationTarget(profile.ExecutablePath);
+        bool launched = TryActivateRunningProcess([processName]) || OpenApplicationTarget(profile.ExecutablePath, showFailure);
         if (!launched) return false;
 
         if (profile.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut &&
@@ -268,8 +275,9 @@ internal static class WindowsApplicationLauncher
         return OpenShellTarget(uri.AbsoluteUri, $"open URL '{uri.Scheme}'", showFailure);
     }
 
-    private static bool OpenApplicationTarget(string filePath) => OpenShellTarget(filePath, $"launch '{filePath}'",
-        reason => ActionFeedback.ReportFailure("打开应用", reason));
+    private static bool OpenApplicationTarget(string filePath, Action<string>? showFailure = null) =>
+        OpenShellTarget(filePath, $"launch '{filePath}'",
+            showFailure ?? (reason => ActionFeedback.ReportFailure("打开应用", reason)));
 
     private static bool OpenShellTarget(string target, string operation, Action<string> showFailure) => TryOpenShellTarget(
         target,

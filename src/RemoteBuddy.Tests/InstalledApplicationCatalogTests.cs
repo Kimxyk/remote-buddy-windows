@@ -26,4 +26,39 @@ public class InstalledApplicationCatalogTests
                 $"Not an executable: {app.ExecutablePath}");
         }
     }
+
+    [Fact]
+    public void MergeApplicationFamilies_KeepsRunningExeAndDropsRegistryLauncher()
+    {
+        // Mirrors WorkBuddy: a registry uninstall entry points at the launcher in
+        // the install root, while the running process is the versioned real exe.
+        string root = Path.Combine(Path.GetTempPath(), "WorkBuddy");
+        var apps = new List<InstalledApplication>
+        {
+            new("WorkBuddy 5.12.2", Path.Combine(root, "WorkBuddy.exe"), "注册表"),
+            new("WorkBuddy-app", Path.Combine(root, "versions", "5.12.2", "WorkBuddy-app.exe"), "进程"),
+            new("Other App", Path.Combine(Path.GetTempPath(), "Other", "Other.exe"), "注册表")
+        };
+
+        InstalledApplicationCatalog.MergeApplicationFamilies(apps);
+
+        var singleApp = Assert.Single(apps, app => app.DisplayName.Contains("WorkBuddy", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("进程", singleApp.Source);
+        Assert.EndsWith("WorkBuddy-app.exe", singleApp.ExecutablePath);
+        Assert.Contains(apps, app => app.DisplayName == "Other App");
+    }
+
+    [Fact]
+    public void MergeApplicationFamilies_KeepsLauncher_WhenAppIsNotRunning()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "WorkBuddy");
+        var apps = new List<InstalledApplication>
+        {
+            new("WorkBuddy 5.12.2", Path.Combine(root, "WorkBuddy.exe"), "注册表")
+        };
+
+        InstalledApplicationCatalog.MergeApplicationFamilies(apps);
+
+        Assert.Single(apps);
+    }
 }

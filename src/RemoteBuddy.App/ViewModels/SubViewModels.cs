@@ -791,6 +791,37 @@ public partial class SettingsViewModel : ObservableObject
         }
     }
 
+    private bool _hideAllActionFeedback;
+    public bool HideAllActionFeedback
+    {
+        get => _hideAllActionFeedback;
+        set
+        {
+            if (SetProperty(ref _hideAllActionFeedback, value))
+            {
+                OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+                _config.Update(cfg => cfg.HideAllActionFeedback = value);
+                PreferencesChanged?.Invoke();
+            }
+        }
+    }
+
+    private bool _hideSuccessActionFeedback;
+    public bool HideSuccessActionFeedback
+    {
+        get => _hideSuccessActionFeedback;
+        set
+        {
+            if (SetProperty(ref _hideSuccessActionFeedback, value))
+            {
+                _config.Update(cfg => cfg.HideSuccessActionFeedback = value);
+                PreferencesChanged?.Invoke();
+            }
+        }
+    }
+
+    public bool IsSuccessActionFeedbackToggleEnabled => !HideAllActionFeedback;
+
     [ObservableProperty]
     private string _appVersion;
 
@@ -804,6 +835,8 @@ public partial class SettingsViewModel : ObservableObject
         _launchAtStartup = StartupService.IsLaunchAtStartupEnabled();
         _minimizeToTrayOnClose = _config.Current.MinimizeToTrayOnClose;
         _diagnosticLoggingEnabled = _config.Current.DiagnosticLoggingEnabled;
+        _hideAllActionFeedback = _config.Current.HideAllActionFeedback;
+        _hideSuccessActionFeedback = _config.Current.HideSuccessActionFeedback;
         LogDirectoryPath = AppLogger.LogDirectory;
         AppVersion = AboutViewModel.ResolveAppVersion();
     }
@@ -821,6 +854,11 @@ public partial class SettingsViewModel : ObservableObject
         SetProperty(ref _launchAtStartup, launch, nameof(LaunchAtStartup));
         SetProperty(ref _minimizeToTrayOnClose, _config.Current.MinimizeToTrayOnClose, nameof(MinimizeToTrayOnClose));
         SetProperty(ref _diagnosticLoggingEnabled, _config.Current.DiagnosticLoggingEnabled, nameof(DiagnosticLoggingEnabled));
+        if (SetProperty(ref _hideAllActionFeedback, _config.Current.HideAllActionFeedback, nameof(HideAllActionFeedback)))
+        {
+            OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+        }
+        SetProperty(ref _hideSuccessActionFeedback, _config.Current.HideSuccessActionFeedback, nameof(HideSuccessActionFeedback));
     }
 
     [RelayCommand]
@@ -884,6 +922,37 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
             }
         }
     }
+
+    private bool _hideAllActionFeedback;
+    public bool HideAllActionFeedback
+    {
+        get => _hideAllActionFeedback;
+        set
+        {
+            if (SetProperty(ref _hideAllActionFeedback, value))
+            {
+                OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+                _config.Update(cfg => cfg.HideAllActionFeedback = value);
+                PreferencesChanged?.Invoke();
+            }
+        }
+    }
+
+    private bool _hideSuccessActionFeedback;
+    public bool HideSuccessActionFeedback
+    {
+        get => _hideSuccessActionFeedback;
+        set
+        {
+            if (SetProperty(ref _hideSuccessActionFeedback, value))
+            {
+                _config.Update(cfg => cfg.HideSuccessActionFeedback = value);
+                PreferencesChanged?.Invoke();
+            }
+        }
+    }
+
+    public bool IsSuccessActionFeedbackToggleEnabled => !HideAllActionFeedback;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionsReady))]
@@ -985,6 +1054,8 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
 
         _launchAtStartup = StartupService.IsLaunchAtStartupEnabled();
         _minimizeToTrayOnClose = _config.Current.MinimizeToTrayOnClose;
+        _hideAllActionFeedback = _config.Current.HideAllActionFeedback;
+        _hideSuccessActionFeedback = _config.Current.HideSuccessActionFeedback;
 
         _connectionChangedHandler = (_, _, _) =>
         {
@@ -1077,6 +1148,11 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         bool launch = StartupService.IsLaunchAtStartupEnabled();
         SetProperty(ref _launchAtStartup, launch, nameof(LaunchAtStartup));
         SetProperty(ref _minimizeToTrayOnClose, _config.Current.MinimizeToTrayOnClose, nameof(MinimizeToTrayOnClose));
+        if (SetProperty(ref _hideAllActionFeedback, _config.Current.HideAllActionFeedback, nameof(HideAllActionFeedback)))
+        {
+            OnPropertyChanged(nameof(IsSuccessActionFeedbackToggleEnabled));
+        }
+        SetProperty(ref _hideSuccessActionFeedback, _config.Current.HideSuccessActionFeedback, nameof(HideSuccessActionFeedback));
     }
 
     public void Dispose()

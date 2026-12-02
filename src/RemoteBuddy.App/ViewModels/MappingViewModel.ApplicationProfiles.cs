@@ -106,22 +106,20 @@ public partial class MappingViewModel
         {
             Set(RemoteButton.Up, ButtonTrigger.SingleClick, ButtonAction.ScrollUp);
             Set(RemoteButton.Down, ButtonTrigger.SingleClick, ButtonAction.ScrollDown);
-            Set(RemoteButton.Left, ButtonTrigger.SingleClick, ButtonAction.CustomShortcut, "Alt+Left");
-            Set(RemoteButton.Right, ButtonTrigger.SingleClick, ButtonAction.CustomShortcut, "Alt+Right");
-            Set(RemoteButton.Left, ButtonTrigger.LongPress, ButtonAction.Disabled);
-            Set(RemoteButton.Right, ButtonTrigger.LongPress, ButtonAction.Disabled);
+            Set(RemoteButton.Left, ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough);
+            Set(RemoteButton.Right, ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough);
             Set(RemoteButton.YouTube, ButtonTrigger.SingleClick, ButtonAction.Refresh);
             Set(RemoteButton.Netflix, ButtonTrigger.SingleClick, ButtonAction.CloseWindow);
         });
         CloseEditor();
         LoadMappings();
 
-        void Set(RemoteButton button, ButtonTrigger trigger, ButtonAction action, string? shortcut = null)
+        void Set(RemoteButton button, ButtonTrigger trigger, ButtonAction action)
         {
             if (profile.OverridesTrigger(button, trigger)) return;
             var inherited = device.ResolveButtonMapping(button, null) ?? new ButtonMapping { Button = button };
             var edited = profile.Resolve(inherited).Clone();
-            edited.SetConfiguredAction(trigger, new ConfiguredButtonAction { Action = action, Shortcut = shortcut });
+            edited.SetConfiguredAction(trigger, new ConfiguredButtonAction { Action = action });
             profile.SaveButton(inherited, edited);
         }
     }

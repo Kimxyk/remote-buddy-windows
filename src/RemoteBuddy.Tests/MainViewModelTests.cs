@@ -1926,6 +1926,73 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void MappedTemporaryVoiceShortcutWaitsForReleaseAndNeverChangesSavedShortcut()
+    {
+        const ulong address = 0x112233445566;
+        string directory = Directory.CreateTempSubdirectory("rb-temporary-shortcut-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "config.json");
+            var config = new ConfigService(path);
+            config.Update(cfg =>
+            {
+                cfg.InputTool.Shortcut = "Ctrl+F9";
+                cfg.CustomMappingEnabled = true;
+                cfg.Devices.Add(new RemoteDevice
+                {
+                    Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N,
+                    Mappings = [new ButtonMapping
+                    {
+                        Button = RemoteButton.Home,
+                        SingleClick = new ConfiguredButtonAction { Action = ButtonAction.TemporaryVoiceShortcut, Shortcut = "Ctrl+Win" }
+                    }]
+                });
+            });
+            var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
+            var keyboard = new FakeUsbKeyboardSender();
+            using var vm = new MainViewModel(config, bluetooth)
+            {
+                IsAdministratorForTest = () => true,
+                UsbKeyboardForTest = keyboard
+            };
+
+            bluetooth.RaiseVoiceSessionStarted(address);
+            PressMappedButton();
+            Assert.Contains("录音结束后", vm.TemporaryVoiceShortcutStatus);
+            Assert.Equal(["Ctrl+F9"], keyboard.DownCalls);
+            Assert.Equal(0, keyboard.ReleaseCalls);
+            PressMappedButton();
+            Assert.Null(vm.TemporaryVoiceShortcutStatus);
+            PressMappedButton();
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.Equal(1, keyboard.ReleaseCalls);
+            Assert.Equal("临时语音快捷键：Ctrl+Win", vm.TemporaryVoiceShortcutStatus);
+
+            bluetooth.RaiseVoiceSessionStarted(address);
+            PressMappedButton();
+            Assert.Contains("恢复默认", vm.TemporaryVoiceShortcutStatus);
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.Null(vm.TemporaryVoiceShortcutStatus);
+
+            bluetooth.RaiseVoiceSessionStarted(address);
+            bluetooth.RaiseVoiceSessionEnded(address);
+            Assert.Equal(["Ctrl+F9", "Ctrl+Win", "Ctrl+F9"], keyboard.DownCalls);
+            Assert.Equal(3, keyboard.ReleaseCalls);
+            Assert.Equal("Ctrl+F9", new ConfigService(path).Current.InputTool.Shortcut);
+
+            void PressMappedButton()
+            {
+                vm.HandleDeviceButton(address, RemoteButton.Home, true);
+                vm.HandleDeviceButton(address, RemoteButton.Home, false);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void VoiceSession_WithoutAdministrator_ShowsUsbIpElevationBanner()
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-usbip-noadmin-{Guid.NewGuid():N}.json");

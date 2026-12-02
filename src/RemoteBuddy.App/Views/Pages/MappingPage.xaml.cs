@@ -70,7 +70,7 @@ public partial class MappingPage : UserControl
         });
     }
 
-    private void OnRequestOpenShortcutPicker(string? currentShortcut)
+    private void OnRequestOpenShortcutPicker(ButtonAction action, string? currentShortcut)
     {
         if (_mappingViewModel == null) return;
         var owner = Window.GetWindow(this);
@@ -81,7 +81,7 @@ public partial class MappingPage : UserControl
             var dialog = new ShortcutPickerWindow(currentShortcut) { Owner = owner };
             if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.SelectedShortcut))
             {
-                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut);
+                _mappingViewModel.ApplyCustomShortcut(dialog.SelectedShortcut, action);
             }
         }
         finally
@@ -92,7 +92,7 @@ public partial class MappingPage : UserControl
 
     private void OpenShortcutPickerDialog(object sender, RoutedEventArgs e)
     {
-        OnRequestOpenShortcutPicker(_mappingViewModel?.EditingConfiguredAction.Shortcut);
+        _mappingViewModel?.OpenShortcutPicker();
     }
 
     private static void FlushFocusedTextBoxBinding()

@@ -4,6 +4,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace RemoteBuddy.App.Views;
@@ -19,13 +20,14 @@ public partial class ActionFeedbackWindow : Window
         _dismissTimer.Tick += OnDismiss;
     }
 
-    public void ShowFailure(string action, string reason)
+    public void ShowMessage(string title, string message, bool isFailure)
     {
-        if (IsVisible && ActionTitle.Text == $"{action}失败" && FailureReason.Text == reason) return;
+        if (IsVisible && ActionTitle.Text == title && FeedbackMessage.Text == message) return;
 
         _targetWindow = GetForegroundWindow();
-        ActionTitle.Text = $"{action}失败";
-        FailureReason.Text = reason;
+        ActionTitle.Text = title;
+        FeedbackMessage.Text = message;
+        FeedbackCard.BorderBrush = isFailure ? Brushes.Peru : Brushes.SteelBlue;
         Opacity = 0;
         if (!IsVisible) Show();
         UpdateLayout();

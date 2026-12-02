@@ -190,6 +190,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (_activeOnboardingVm != null)
             {
                 _activeOnboardingVm.PropertyChanged -= OnOnboardingPropertyChanged;
+                if (_activeOnboardingVm.IsCompleted && _activeOnboardingVm.Mode != WizardMode.DeviceOnly)
+                    ClearTemporaryVoiceShortcut();
             }
             _activeOnboardingVm = value;
             if (_activeOnboardingVm != null)
@@ -199,11 +201,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ResetGestures();
             RefreshInputSources();
             UpdateVoiceKeyGuard();
+            if (value == null) ApplyPendingTemporaryVoiceShortcut();
         }
     }
 
-    private InputToolConfig GetEffectiveInputToolConfig() =>
-        ActiveOnboardingVm?.ActiveVerificationInputTool ?? _configService.Current.InputTool;
+    private InputToolConfig GetEffectiveInputToolConfig()
+    {
+        var saved = _configService.Current.InputTool;
+        if (ActiveOnboardingVm is { } onboarding) return onboarding.ActiveVerificationInputTool ?? saved;
+        if (_temporaryVoiceShortcut == null) return saved;
+        return new InputToolConfig
+        {
+            Tool = saved.Tool,
+            TriggerMode = saved.TriggerMode,
+            PreferredAudioInputDevice = saved.PreferredAudioInputDevice,
+            Shortcut = _temporaryVoiceShortcut
+        };
+    }
 
     private void OnOnboardingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
@@ -865,7 +879,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 IsVoiceActive = false;
                 CurrentAudioLevel = 0;
                 ReleaseHeldVoiceShortcut();
-        CloseCommonPhraseOverlay();
+                CloseCommonPhraseOverlay();
+                ApplyPendingTemporaryVoiceShortcut();
             }
 
             if (address == 0 || !anyConnected || _voiceKeyGuardOwnerAddress == address)
@@ -1037,6 +1052,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 MappingVm.IsVoiceActive = false;
                 CurrentAudioLevel = 0f;
             }
+            ApplyPendingTemporaryVoiceShortcut();
         }
 
         if (System.Windows.Application.Current?.Dispatcher != null && !System.Windows.Application.Current.Dispatcher.CheckAccess())
@@ -1671,6 +1687,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 LogDispatch("custom shortcut", NativeInputSender.SendShortcutClick(assignment.Shortcut), $", shortcut='{assignment.Shortcut}'");
                 break;
 
+            case ButtonAction.TemporaryVoiceShortcut:
+                ToggleTemporaryVoiceShortcut(assignment.Shortcut);
+                break;
+
             case ButtonAction.DeleteLine:
                 LogDispatch("delete line", NativeInputSender.SendDeleteLine());
                 break;
@@ -1853,6 +1873,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CancelEtwTasks();
         _chromecastButtonReceiver.Dispose();
 
+        ClearTemporaryVoiceShortcut();
         ReleaseHeldVoiceShortcut();
         CloseCommonPhraseOverlay();
         _usbKeyboard.Dispose();

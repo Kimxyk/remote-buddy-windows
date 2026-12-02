@@ -95,7 +95,8 @@ public enum ButtonAction
 
     // Custom
     CustomShortcut = 140,
-    OpenUrl = 141
+    OpenUrl = 141,
+    TemporaryVoiceShortcut = 142
 }
 
 public enum PresetApplication
@@ -234,6 +235,12 @@ public static class CustomActionUrlPolicy
 
 public static class ButtonActionCatalog
 {
+    public static bool UsesShortcut(ButtonAction action) =>
+        action is ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut;
+
+    public static bool CanRepeatOnHold(ButtonAction action) =>
+        action is not (ButtonAction.Disabled or ButtonAction.OpenUrl or ButtonAction.DirectPassthrough or ButtonAction.TemporaryVoiceShortcut);
+
     public static bool IsDirectional(RemoteButton button) =>
         button is RemoteButton.Up or RemoteButton.Down or RemoteButton.Left or RemoteButton.Right;
 
@@ -285,7 +292,7 @@ public static class ButtonActionCatalog
                 ButtonAction.PlayPause or ButtonAction.PreviousTrack or ButtonAction.NextTrack or
                 ButtonAction.VolumeUp or ButtonAction.VolumeDown or ButtonAction.VolumeMute => ButtonActionCategory.SystemAndMedia,
             ButtonAction.OpenCommonPhrases or ButtonAction.TextSnippet => ButtonActionCategory.CommonPhrases,
-            ButtonAction.CustomShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
+            ButtonAction.CustomShortcut or ButtonAction.TemporaryVoiceShortcut or ButtonAction.OpenUrl or ButtonAction.RepeatSingleClick => ButtonActionCategory.Custom,
             _ => ButtonActionCategory.BasicKeys
         };
     }
@@ -373,6 +380,7 @@ public static class ButtonActionCatalog
         ButtonAction.OpenExplorer => "文件资源管理器",
         ButtonAction.OpenCustomApplication => "打开自定义 APP",
         ButtonAction.CustomShortcut => "自定义快捷键",
+        ButtonAction.TemporaryVoiceShortcut => "临时切换语音快捷键",
         ButtonAction.OpenUrl => "打开网址 / URL Scheme",
         _ => action.ToString()
     };
@@ -561,6 +569,13 @@ public static class ButtonActionCatalog
             return string.IsNullOrWhiteSpace(configured.Shortcut)
                 ? "未设置快捷键"
                 : configured.Shortcut.Trim();
+        }
+
+        if (configured.Action == ButtonAction.TemporaryVoiceShortcut)
+        {
+            return string.IsNullOrWhiteSpace(configured.Shortcut)
+                ? "未设置备用语音快捷键"
+                : $"临时语音：{configured.Shortcut.Trim()}";
         }
 
         if (configured.Action == ButtonAction.OpenCustomApplication)

@@ -314,6 +314,12 @@ public static class NativeInputSender
         return mainKey != 0 || modifiers.Count > 0;
     }
 
+    public static bool AreShortcutsEquivalent(string? first, string? second) =>
+        first != null && second != null &&
+        TryParseShortcut(first, out var firstModifiers, out ushort firstKey) &&
+        TryParseShortcut(second, out var secondModifiers, out ushort secondKey) &&
+        firstKey == secondKey && firstModifiers.ToHashSet().SetEquals(secondModifiers);
+
     public static bool SendShortcutDown(string shortcut)
     {
         if (!TryParseShortcut(shortcut, out var modifiers, out ushort mainKey)) return false;

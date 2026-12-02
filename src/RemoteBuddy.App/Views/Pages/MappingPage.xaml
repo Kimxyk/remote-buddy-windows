@@ -311,6 +311,12 @@
                                         </DockPanel>
                                         <TextBox Text="{Binding CustomShortcutInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  Padding="8,5" ToolTip="也可直接输入如 Ctrl+C、Win+Tab、RAlt"/>
+                                        <TextBlock Text="按一下启用备用语音快捷键，再按一下恢复。语音触发方式沿用当前配置。"
+                                                   Visibility="{Binding ShowTemporaryVoiceShortcutHelp, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                   Foreground="{StaticResource SecondaryTextBrush}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock Text="此快捷键与默认语音快捷键相同。请选择不同的快捷键。"
+                                                   Visibility="{Binding TemporaryVoiceShortcutMatchesDefault, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                   Foreground="#FFD480" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                         <TextBlock Text="{Binding ShortcutValidationError}" Foreground="#FF6666" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap"
                                                    Visibility="{Binding HasShortcutError, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                     </StackPanel>

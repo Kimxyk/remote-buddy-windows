@@ -22,23 +22,29 @@
                     </StackPanel>
                     <TextBlock Text="{Binding DeviceNote}" Foreground="{StaticResource SecondaryTextBrush}" FontSize="12.5" Margin="0,5,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                            Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
-                    <TextBlock Text="遥控器" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <ComboBox x:Name="DeviceSelectorComboBox"
-                              ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="Name"
-                              Width="220"
-                              Focusable="False" IsTabStop="False"
-                              PreviewMouseDown="OnDeviceSelectorPreviewMouseDown"
-                              PreviewKeyDown="OnDeviceSelectorPreviewKeyDown"
-                              SelectionChanged="OnDeviceSelectorSelectionChanged"
-                              DropDownClosed="OnDeviceSelectorDropDownClosed">
-                        <ComboBox.ItemContainerStyle>
-                            <Style TargetType="ComboBoxItem">
-                                <Setter Property="Focusable" Value="False"/>
-                            </Style>
-                        </ComboBox.ItemContainerStyle>
-                    </ComboBox>
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right">
+                    <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="遥控器 FAQ ↗"
+                            HorizontalAlignment="Right" Margin="0,4,0,8"
+                            Command="{Binding OpenDeviceGuideCommand}"
+                            AutomationProperties.Name="遥控器 FAQ"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="遥控器" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="DeviceSelectorComboBox"
+                                  ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice}" DisplayMemberPath="Name"
+                                  Width="220"
+                                  Focusable="False" IsTabStop="False"
+                                  PreviewMouseDown="OnDeviceSelectorPreviewMouseDown"
+                                  PreviewKeyDown="OnDeviceSelectorPreviewKeyDown"
+                                  SelectionChanged="OnDeviceSelectorSelectionChanged"
+                                  DropDownClosed="OnDeviceSelectorDropDownClosed">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem">
+                                    <Setter Property="Focusable" Value="False"/>
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                        </ComboBox>
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </Border>
@@ -64,12 +70,6 @@
                           Visibility="{Binding HasDevices, Converter={StaticResource BoolToVisibilityConverter}}">
                 <StackPanel Margin="0,0,4,16">
                     <!-- Model-specific Notice -->
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10"
-                                Visibility="{Binding IsG9N9N, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <TextBlock Text="支持标准系统 HID 与蓝牙事件补全（ETW）双重捕获，详见" FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center"/>
-                        <Button Style="{StaticResource HeaderLinkButtonStyle}" Content="设备指南 ↗" FontSize="12" Padding="4,0"
-                                Command="{Binding OpenDeviceGuideCommand}"/>
-                    </StackPanel>
                     <TextBlock Text="T1 背面全键盘、确认键与方向键默认直通系统原生输入，正面 7 颗功能键可自由映射。"
                                FontSize="12" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                Visibility="{Binding IsT1, Converter={StaticResource BoolToVisibilityConverter}}"/>

@@ -245,22 +245,51 @@ internal static class WindowsApplicationLauncher
             return false;
         }
 
-        string processName = Path.GetFileNameWithoutExtension(profile.ExecutablePath);
-        bool launched = TryActivateRunningProcess([processName]) || OpenApplicationTarget(profile.ExecutablePath, showFailure);
-        if (!launched) return false;
+        string executable = Path.GetFullPath(profile.ExecutablePath);
+        string processName = Path.GetFileNameWithoutExtension(executable);
+        nint window = FindRunningWindow([processName], executable);
+        if (window != 0)
+        {
+            if (!ActivateWindow(window))
+            {
+                showFailure("无法将已运行的目标应用切换到前台。");
+                return false;
+            }
+        }
+        else if (!OpenApplicationTarget(executable, showFailure))
+        {
+            return false;
+        }
 
         if (profile.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut &&
             !string.IsNullOrWhiteSpace(profile.FocusShortcut))
         {
             string shortcut = profile.FocusShortcut;
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(260).ConfigureAwait(false);
-                NativeInputSender.SendShortcutClick(shortcut);
-            });
+            _ = FocusAfterLaunchAsync(executable, shortcut, showFailure);
         }
 
         return true;
+    }
+
+    private static async Task FocusAfterLaunchAsync(string executable, string shortcut, Action<string> showFailure)
+    {
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            if (ForegroundApplication.Capture() is { } foreground &&
+                string.Equals(executable, foreground.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (foreground.IsExactForegroundWindow())
+                {
+                    if (!NativeInputSender.SendShortcutClick(shortcut))
+                        showFailure("无法向目标应用发送聚焦快捷键。");
+                    return;
+                }
+            }
+            await Task.Delay(60).ConfigureAwait(false);
+        }
+
+        showFailure("目标应用未进入前台，未发送聚焦快捷键。");
     }
 
     public static bool OpenUrl(string? rawUrl, Action<string>? showFailure = null)
@@ -426,29 +455,43 @@ internal static class WindowsApplicationLauncher
 
     private static bool TryActivateRunningProcess(string[] processNames)
     {
+        nint window = FindRunningWindow(processNames);
+        if (window == 0) return false;
+        ActivateWindow(window);
+        return true;
+    }
+
+    private static nint FindRunningWindow(string[] processNames, string? executable = null)
+    {
         foreach (string name in processNames)
         {
+            Process[] processes;
+            try { processes = Process.GetProcessesByName(name); }
+            catch { continue; }
             try
             {
-                var processes = Process.GetProcessesByName(name);
-                foreach (var proc in processes)
+                foreach (var process in processes)
                 {
-                    using (proc)
-                    {
-                        if (proc.MainWindowHandle == IntPtr.Zero) continue;
-                        if (IsIconic(proc.MainWindowHandle))
-                        {
-                            ShowWindow(proc.MainWindowHandle, SwRestore);
-                        }
-                        SetForegroundWindow(proc.MainWindowHandle);
-                        return true;
-                    }
+                    nint window = process.MainWindowHandle;
+                    if (window == 0) continue;
+                    if (executable == null || string.Equals(executable,
+                        ForegroundApplication.ReadExecutablePath((uint)process.Id), StringComparison.OrdinalIgnoreCase))
+                        return window;
                 }
             }
             catch { }
+            finally
+            {
+                foreach (var process in processes) process.Dispose();
+            }
         }
+        return 0;
+    }
 
-        return false;
+    private static bool ActivateWindow(nint window)
+    {
+        if (IsIconic(window)) ShowWindow(window, SwRestore);
+        return SetForegroundWindow(window);
     }
 
     [DllImport("user32.dll")]

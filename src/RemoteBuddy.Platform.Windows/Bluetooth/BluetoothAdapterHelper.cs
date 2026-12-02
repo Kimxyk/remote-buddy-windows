@@ -10,8 +10,8 @@ namespace RemoteBuddy.Platform.Windows.Bluetooth;
 
 /// <summary>
 /// Helper to detect, verify permissions, and restart the Windows Bluetooth hardware adapter (PnP device).
-/// Restarting the adapter forces the kernel driver (bthport.sys) to reload its parameters,
-/// allowing EtwLogSensitiveData=1 to take effect without rebooting Windows.
+/// Restarting the adapter reloads the kernel driver's existing settings.
+/// Bluetooth capture configuration is inspected separately through a read-only check.
 /// </summary>
 public static class BluetoothAdapterHelper
 {

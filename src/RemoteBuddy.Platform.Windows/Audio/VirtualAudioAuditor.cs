@@ -724,41 +724,6 @@ public sealed class WasapiAudioPlayer : IDisposable
         }
     }
 
-    public void Drain(int maxTimeoutMs = 450)
-    {
-        PreRollWaveProvider? preRoll;
-        lock (_lock)
-        {
-            preRoll = _preRollProvider;
-        }
-        preRoll?.ReleasePreRoll();
-
-        int timeoutMs = Math.Max(maxTimeoutMs, 20);
-        var sw = Stopwatch.StartNew();
-        while (sw.ElapsedMilliseconds < timeoutMs)
-        {
-            int bytesLeft;
-            bool playing;
-            lock (_lock)
-            {
-                playing = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
-                bytesLeft = _waveProvider?.BufferedBytes ?? 0;
-            }
-            if (!playing) return;
-            if (bytesLeft == 0) break;
-            Thread.Sleep(Math.Min(12, Math.Max(1, timeoutMs - (int)sw.ElapsedMilliseconds)));
-        }
-        bool stillPlaying;
-        lock (_lock)
-        {
-            stillPlaying = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
-        }
-        if (stillPlaying)
-        {
-            Thread.Sleep(45);
-        }
-    }
-
     public void Stop() => StopInternal(resetRecoveryCount: true);
 
     private void StopInternal(bool resetRecoveryCount)

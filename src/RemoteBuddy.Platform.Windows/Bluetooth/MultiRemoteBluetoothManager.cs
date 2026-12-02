@@ -84,6 +84,9 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public BluetoothSessionState SessionState => _voice.Owner?.SessionState ?? BluetoothSessionState.Idle;
     public ulong VoiceDeviceAddress => _voice.Owner is { } owner
         ? _remotes.FirstOrDefault(pair => pair.Value.Remote == owner).Key : 0;
+    public Action? CaptureVoiceAudioRelease(ulong address) =>
+        _voice.Owner?.CaptureVoiceAudioRelease(address);
+
     public IReadOnlyCollection<ulong> ConnectedDeviceAddresses => _remotes
         .Where(pair => pair.Value.Remote is { IsReady: true, IsConnected: true })
         .Select(pair => pair.Key)

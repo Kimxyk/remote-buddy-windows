@@ -120,6 +120,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     public bool IsConnected => _connectedDevice != null && _connectedDevice.ConnectionStatus == BluetoothConnectionStatus.Connected;
     public bool IsReady { get; private set; }
     public bool IsStreaming => _sessionState == BluetoothSessionState.Streaming;
+
+    public Action? CaptureVoiceAudioRelease(ulong address)
+    {
+        if (!IsStreaming || (address != 0 && address != CurrentEventAddress)) return null;
+        long generation = _audioPlayer.PlaybackGeneration;
+        return () => _audioPlayer.AllowDispatch(generation);
+    }
     public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
     public BluetoothSessionState SessionState => _sessionState;
     internal string? ConnectedDeviceNameOverride { get; set; }
@@ -2383,7 +2390,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             Interlocked.Increment(ref _audioPlayerEpoch);
             lock (_audioPlayerGate)
             {
-                started = _audioPlayer.Start();
+                started = _audioPlayer.Start(waitForShortcut: true);
             }
             if (!started)
             {

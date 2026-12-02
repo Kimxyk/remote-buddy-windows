@@ -17,7 +17,7 @@ namespace RemoteBuddy.App.ViewModels;
 
 public partial class MainViewModel : ObservableObject, IDisposable
 {
-    private record struct ActiveVoiceSession(ulong DeviceAddress, long Token, VoiceTriggerMode TriggerMode, string Shortcut, TargetInputTool Tool, bool ShortcutSent = false);
+    private record struct ActiveVoiceSession(ulong DeviceAddress, long Token, VoiceTriggerMode TriggerMode, string Shortcut, TargetInputTool Tool, Action? ReleaseAudio, bool ShortcutSent = false);
 
     private readonly ConfigService _configService;
     private readonly IBluetoothManager _bluetoothManager;
@@ -968,6 +968,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void OnVoiceSessionStarted(ulong address)
     {
         ulong owner = address != 0 ? address : _bluetoothManager.VoiceDeviceAddress;
+        Action? releaseAudio = _bluetoothManager.CaptureVoiceAudioRelease(owner);
         long token;
         lock (_voiceLifecycleLock)
         {
@@ -1012,7 +1013,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _voiceKeyGuardOwnerAddress = owner;
             _voiceKeyGuard.Arm();
             var currentConfig = GetEffectiveInputToolConfig();
-            var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut, currentConfig.Tool);
+            var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut, currentConfig.Tool, releaseAudio);
             _activeVoiceSession = session;
             AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
             if (ActiveOnboardingVm == null &&
@@ -1534,7 +1535,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         _voiceKeyGuard.BeginUsbShortcutHold(session.Shortcut, session.TriggerMode == VoiceTriggerMode.HoldToTalk);
         var (shortcutSent, failureReason) = SendVoiceShortcut(session);
-        if (!shortcutSent) _voiceKeyGuard.EndShortcutHold();
+        if (shortcutSent) session.ReleaseAudio?.Invoke();
+        else _voiceKeyGuard.EndShortcutHold();
         _activeVoiceSession = session with { ShortcutSent = shortcutSent };
         if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.TranscriptionVerify } activeOnboarding)
             activeOnboarding.RecordVoiceShortcutDispatch(shortcutSent, failureReason);

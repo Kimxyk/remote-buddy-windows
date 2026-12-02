@@ -54,6 +54,9 @@ public interface IBluetoothManager : IDisposable
     Task<bool> StartVoiceSessionAsync();
     Task<bool> StopVoiceSessionAsync();
     ulong VoiceDeviceAddress => IsStreaming ? ConnectedDeviceAddress : 0;
+
+    // Capture the current output's release callback before asynchronous focus or dispatch.
+    Action? CaptureVoiceAudioRelease(ulong address) => null;
     IReadOnlyCollection<ulong> ConnectedDeviceAddresses => IsConnected && ConnectedDeviceAddress != 0 ? [ConnectedDeviceAddress] : [];
     bool IsDeviceReady(ulong address) => IsReady && IsConnected && address != 0 && address == ConnectedDeviceAddress;
     Guid? GetDeviceContainerId(ulong address) => address == ConnectedDeviceAddress ? ConnectedDeviceContainerId : null;

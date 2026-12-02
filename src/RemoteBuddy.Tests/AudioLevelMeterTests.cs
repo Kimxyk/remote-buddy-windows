@@ -61,6 +61,24 @@ public class AudioLevelMeterTests
     }
 
     [Fact]
+    public void PreRollWaveProvider_PreservesFirstAudioUntilShortcutDispatch()
+    {
+        var inner = new BufferedWaveProvider(new WaveFormat(16000, 16, 1));
+        var provider = new PreRollWaveProvider(inner, preRollBytes: 4, dispatchAllowed: false);
+        byte[] firstWords = [1, 2, 3, 4];
+        inner.AddSamples(firstWords, 0, firstWords.Length);
+        var output = new byte[4];
+
+        Assert.Equal(4, provider.Read(output, 0, output.Length));
+        Assert.Equal(new byte[4], output);
+        Assert.Equal(firstWords.Length, inner.BufferedBytes);
+
+        provider.AllowDispatch();
+        Assert.Equal(4, provider.Read(output, 0, output.Length));
+        Assert.Equal(firstWords, output);
+    }
+
+    [Fact]
     public void PreRollWaveProvider_ReleasePreRoll_FlushesShortUtterances()
     {
         var inner = new BufferedWaveProvider(new WaveFormat(16000, 16, 1));

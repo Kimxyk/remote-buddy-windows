@@ -377,12 +377,14 @@ internal sealed class PreRollWaveProvider : IWaveProvider
     private readonly int _preRollBytes;
     private readonly object _gateLock = new();
     private bool _released;
+    private bool _dispatchAllowed;
 
-    public PreRollWaveProvider(BufferedWaveProvider inner, int preRollBytes = 1600)
+    public PreRollWaveProvider(BufferedWaveProvider inner, int preRollBytes = 1600, bool dispatchAllowed = true)
     {
         _inner = inner;
         _preRollBytes = Math.Max(0, preRollBytes);
         _released = _preRollBytes == 0;
+        _dispatchAllowed = dispatchAllowed;
     }
 
     public WaveFormat WaveFormat => _inner.WaveFormat;
@@ -392,15 +394,21 @@ internal sealed class PreRollWaveProvider : IWaveProvider
         get { lock (_gateLock) return _released; }
     }
 
+    public void AllowDispatch()
+    {
+        lock (_gateLock) _dispatchAllowed = true;
+    }
+
     public void ReleasePreRoll()
     {
         lock (_gateLock) _released = true;
     }
 
-    public void Reset()
+    public void Reset(bool dispatchAllowed = true)
     {
         lock (_gateLock)
         {
+            _dispatchAllowed = dispatchAllowed;
             _inner.ClearBuffer();
             _released = _preRollBytes == 0;
         }
@@ -415,7 +423,7 @@ internal sealed class PreRollWaveProvider : IWaveProvider
             {
                 _released = true;
             }
-            allowRead = _released;
+            allowRead = _dispatchAllowed && _released;
         }
 
         if (!allowRead)
@@ -447,6 +455,7 @@ public sealed class WasapiAudioPlayer : IDisposable
     private volatile bool _disposed;
     private int _recoveryAttempts;
     private long _playbackGeneration;
+    private bool _dispatchAllowed = true;
     internal long PlaybackGeneration => Volatile.Read(ref _playbackGeneration);
 
     internal Func<MMDevice?> ResolveDeviceForTest { get; set; } = VirtualAudioAuditor.GetCableInputDevice;
@@ -464,12 +473,22 @@ public sealed class WasapiAudioPlayer : IDisposable
         }
     }
 
-    public bool Start(MMDevice? device = null)
+    public bool Start(MMDevice? device = null, bool waitForShortcut = false)
     {
-        return StartInternal(device, resetRecoveryCount: true);
+        return StartInternal(device, resetRecoveryCount: true, waitForShortcut);
     }
 
-    private bool StartInternal(MMDevice? device, bool resetRecoveryCount)
+    internal void AllowDispatch(long generation)
+    {
+        lock (_lock)
+        {
+            if (generation != PlaybackGeneration || _stopRequested || _disposed) return;
+            _dispatchAllowed = true;
+            _preRollProvider?.AllowDispatch();
+        }
+    }
+
+    private bool StartInternal(MMDevice? device, bool resetRecoveryCount, bool waitForShortcut = false)
     {
         lock (_lock)
         {
@@ -478,6 +497,7 @@ public sealed class WasapiAudioPlayer : IDisposable
             {
                 Interlocked.Increment(ref _playbackGeneration);
                 _stopRequested = false;
+                _dispatchAllowed = !waitForShortcut;
                 _recoveryAttempts = 0;
             }
             else if (_stopRequested)
@@ -497,7 +517,7 @@ public sealed class WasapiAudioPlayer : IDisposable
             if (_wasapiOut != null && _waveProvider != null && _wasapiOut.PlaybackState == PlaybackState.Playing)
             {
                 if (ownsDevice) device.Dispose();
-                _preRollProvider?.Reset();
+                _preRollProvider?.Reset(_dispatchAllowed);
                 return true;
             }
 
@@ -515,7 +535,7 @@ public sealed class WasapiAudioPlayer : IDisposable
                     BufferDuration = TimeSpan.FromMilliseconds(500),
                     DiscardOnBufferOverflow = true
                 };
-                var preRollProvider = new PreRollWaveProvider(waveProvider, DefaultPreRollBytes);
+                var preRollProvider = new PreRollWaveProvider(waveProvider, DefaultPreRollBytes, _dispatchAllowed);
 
                 VbCableLoopbackProbe.BeginVoicePlayback();
                 _wasapiOut = wasapiOut;
@@ -655,6 +675,7 @@ public sealed class WasapiAudioPlayer : IDisposable
         PreRollWaveProvider? preRoll;
         lock (_lock)
         {
+            if (!_dispatchAllowed) return;
             preRoll = _preRollProvider;
         }
         preRoll?.ReleasePreRoll();

@@ -161,12 +161,11 @@ public sealed class EqualValueToBoolConverter : IValueConverter
     }
 }
 
-public sealed class BatteryVisibilityConverter : IValueConverter
+public sealed class BatteryLevelDisplayConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        if (value is int level && level >= 0) return Visibility.Visible;
-        return Visibility.Collapsed;
+        return value is int level && level >= 0 ? $"{level.ToString(culture)}%" : "未读取";
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotSupportedException();

@@ -9,6 +9,7 @@ using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Audio;
+using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -181,6 +182,32 @@ public class ConvertersAndViewModelTests
         Assert.Equal(readings, second.HardwareInformation);
         bluetooth.SetConnectedDeviceInformation(null);
         Assert.Null(second.HardwareInformation);
+    }
+
+    [Fact]
+    public void DeviceDetails_UseHidIdentityWhenBluetoothReadingsAreUnavailableOrIncomplete()
+    {
+        var hid = new HidDeviceInfo("hid-path", 1, 6, 8)
+        {
+            VendorId = 0x18D1,
+            ProductId = 0x9450,
+            VersionNumber = 0x0110
+        };
+
+        var hidOnly = DevicesViewModel.AddHidIdentity(2, null, hid);
+        Assert.NotNull(hidOnly);
+        Assert.Equal(2UL, hidOnly.BluetoothAddress);
+        Assert.Equal("18D1 / 9450", hidOnly.VendorProductId);
+        Assert.Equal("0x0110", hidOnly.HidVersionText);
+
+        var bluetooth = new RemoteDeviceInformation(2, FirmwareRevision: "26.2", ProductVersion: 0x011B);
+        var combined = DevicesViewModel.AddHidIdentity(2, bluetooth, hid);
+        Assert.Equal("18D1 / 9450", combined?.VendorProductId);
+        Assert.Equal("0x011B", combined?.HidVersionText);
+        Assert.Equal("26.2", combined?.FirmwareRevision);
+
+        var otherIdentity = bluetooth with { PnpId = (0x1234, 0x5678), ProductVersion = null };
+        Assert.Equal(otherIdentity, DevicesViewModel.AddHidIdentity(2, otherIdentity, hid));
     }
 
     [Fact]
@@ -999,7 +1026,7 @@ public class ConvertersAndViewModelTests
                         ["BoolToConnectionTextConverter"] = new BoolToConnectionTextConverter(),
                         ["EqualValueToVisibilityConverter"] = new EqualValueToVisibilityConverter(),
                         ["GainToDbTextConverter"] = new GainToDbTextConverter(),
-                        ["BatteryVisibilityConverter"] = new BatteryVisibilityConverter(),
+                        ["BatteryLevelDisplayConverter"] = new BatteryLevelDisplayConverter(),
                         ["HeaderLinkButtonStyle"] = new System.Windows.Style(typeof(System.Windows.Controls.Button))
                     };
 

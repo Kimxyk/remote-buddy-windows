@@ -208,8 +208,36 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
     {
         foreach (var device in DiscoveredDevices)
         {
-            device.HardwareInformation = _bt.GetDeviceInformation(device.BluetoothAddress);
+            ulong address = device.BluetoothAddress;
+            var bluetooth = _bt.GetDeviceInformation(address);
+            if (address == 0 || bluetooth is { PnpId: not null, ProductVersion: not null })
+            {
+                device.HardwareInformation = bluetooth;
+                continue;
+            }
+
+            string addressHex = address.ToString("X12");
+            var hid = device.HidDevicePath is { } path && path.Contains(addressHex, StringComparison.OrdinalIgnoreCase)
+                ? HidDeviceReader.QueryDeviceInfo(path)
+                : null;
+            hid ??= HidDeviceReader.FindBestDevice(address);
+            device.HardwareInformation = AddHidIdentity(address, bluetooth, hid);
         }
+    }
+
+    internal static RemoteDeviceInformation? AddHidIdentity(
+        ulong address, RemoteDeviceInformation? bluetooth, HidDeviceInfo? hid)
+    {
+        if (hid is not { VendorId: ushort vendor, ProductId: ushort product } || vendor == 0)
+            return bluetooth;
+
+        var information = bluetooth ?? new RemoteDeviceInformation(address);
+        bool useHidVersion = information.PnpId is null || information.PnpId == (vendor, product);
+        return information with
+        {
+            PnpId = information.PnpId ?? (vendor, product),
+            ProductVersion = information.ProductVersion ?? (useHidVersion ? hid.VersionNumber : null)
+        };
     }
 
     private void OnDevicePropertyChanged(object? sender, PropertyChangedEventArgs e)

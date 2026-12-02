@@ -1596,6 +1596,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         int currentAudioGen;
         int frameSize;
         float gain;
+        int len = (int)args.CharacteristicValue.Length;
+        if (len == 0) return;
+
         lock (_stateLock)
         {
             if (sender != _audioCharacteristic) return;
@@ -1606,13 +1609,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             currentAudioGen = Volatile.Read(ref _audioGeneration);
             frameSize = _frameSize;
             gain = CurrentGain;
+            _smartToggle.RecordAudioPacket();
+            Volatile.Write(ref _lastAudioPacketTimeMs, Environment.TickCount64);
         }
-
-        uint lenU = args.CharacteristicValue.Length;
-        if (lenU == 0) return;
-        int len = (int)lenU;
-
-        Volatile.Write(ref _lastAudioPacketTimeMs, Environment.TickCount64);
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(len);
         bool enqueued = false;
@@ -1947,6 +1946,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             {
                                 if (capturedConnGen != _connectionGeneration) return;
                                 _currentSessionId = sessionId;
+                                _audioStopReceived = false;
                                 reopenAudioGen = Interlocked.Increment(ref _audioGeneration);
                                 alreadyStreaming = _sessionState == BluetoothSessionState.Streaming;
                             }
@@ -2242,13 +2242,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             case ATVVProtocol.OpcodeAudioStop: // 0x00
                 byte stopReason = data.Length > 1 ? data[1] : (byte)0xFF;
                 string stopReasonText = data.Length > 1 ? $"0x{data[1]:X2}" : "missing";
+                bool isRemotePhysicalStop = stopReason != 0x00;
                 BluetoothSessionState stopObservedState;
                 byte? stopObservedSessionId;
+                int stopObservedSessionGeneration;
+                ulong? reopenGeneration = null;
+                TaskCompletionSource<bool>? stopCompletion;
                 lock (_stateLock)
                 {
                     if (capturedConnGen != _connectionGeneration) return;
                     stopObservedState = _sessionState;
                     stopObservedSessionId = _currentSessionId;
+                    stopObservedSessionGeneration = _sessionGeneration;
                     if (_sessionState == BluetoothSessionState.Idle)
                     {
                         _cancelOpenPending = false;
@@ -2261,39 +2266,46 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         return;
                     }
                     _audioStopReceived = true;
-                }
-                AppLogger.Info($"ATVV AudioStop received: Reason={stopReasonText}, State={stopObservedState}, SessionId={(stopObservedSessionId.HasValue ? stopObservedSessionId.Value.ToString() : "none")}", "BluetoothManager");
-                _audioStopTcs?.TrySetResult(true);
+                    stopCompletion = _audioStopTcs;
 
-                if (stopObservedState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening &&
-                    IsSmartToggleEligible() && _smartToggle.IsActive)
-                {
-                    bool isRemotePhysicalStop = stopReason != 0x00;
-                    if (_smartToggle.TryBeginReopenOnPhysicalStop(isRemoteStop: isRemotePhysicalStop, localCloseRequested: false, Environment.TickCount64, out ulong gen, out var phaseBeforeStop))
+                    if (stopObservedState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening &&
+                        IsSmartToggleEligible() && _smartToggle.IsActive)
                     {
-                        AppLogger.Info("G9N9N physical voice key released before 0.7s threshold. Initiating hands-free smart-toggle reopen!", "BluetoothManager");
-                        ScheduleSmartToggleReopenTimeout(gen);
-                        _ = ReopenMicrophoneAsync(gen);
-                        return;
-                    }
-                    else
-                    {
-                        if (phaseBeforeStop == G9N9NSmartToggleSession.Phase.PhysicalPressed && isRemotePhysicalStop)
+                        if (_smartToggle.TryBeginReopenOnPhysicalStop(isRemotePhysicalStop, _cancelOpenPending,
+                            Environment.TickCount64, out ulong generation, out var phaseBeforeStop,
+                            ConnectedDeviceInformation?.ProductVersion))
                         {
-                            AppLogger.Info($"G9N9N smart-toggle stop without reopen (Phase={phaseBeforeStop}, Reason={stopReasonText}): physical voice key released after >= {G9N9NSmartToggleSession.HoldThresholdSeconds:0.0}s hold; stopping hold-to-talk session", "BluetoothManager");
+                            reopenGeneration = generation;
+                            ScheduleSmartToggleReopenTimeout(generation);
                         }
                         else
                         {
-                            AppLogger.Info($"G9N9N smart-toggle session ended on AudioStop (Phase={phaseBeforeStop}, Reason={stopReasonText}); resetting smart-toggle state", "BluetoothManager");
+                            if (phaseBeforeStop == G9N9NSmartToggleSession.Phase.PhysicalPressed && isRemotePhysicalStop)
+                            {
+                                AppLogger.Info($"G9N9N smart-toggle stop without reopen (Phase={phaseBeforeStop}, Reason={stopReasonText}); stopping hold-to-talk session", "BluetoothManager");
+                            }
+                            else
+                            {
+                                AppLogger.Info($"G9N9N smart-toggle session ended on AudioStop (Phase={phaseBeforeStop}, Reason={stopReasonText}); resetting smart-toggle state", "BluetoothManager");
+                            }
+                            _smartToggle.Reset();
+                            CancelSmartToggleReopenTimer();
                         }
-                        _smartToggle.Reset();
-                        CancelSmartToggleReopenTimer();
                     }
+                }
+                AppLogger.Info($"ATVV AudioStop received: Reason={stopReasonText}, State={stopObservedState}, SessionId={(stopObservedSessionId.HasValue ? stopObservedSessionId.Value.ToString() : "none")}", "BluetoothManager");
+                stopCompletion?.TrySetResult(true);
+
+                if (reopenGeneration is { } reopen)
+                {
+                    AppLogger.Info("G9N9N physical voice key short tap; reopening for hands-free smart-toggle", "BluetoothManager");
+                    _ = ReopenMicrophoneAsync(reopen);
+                    return;
                 }
 
                 if (stopObservedState == BluetoothSessionState.Streaming || stopObservedState == BluetoothSessionState.Opening)
                 {
-                    _ = StopVoiceSessionAsync();
+                    _ = StopVoiceSessionAsync(capturedConnGen, stopObservedSessionGeneration);
                 }
                 break;
         }

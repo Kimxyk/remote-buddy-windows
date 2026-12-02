@@ -178,7 +178,20 @@ public class ConfigService
                 {
                     dev.ApplicationButtonProfiles ??= [];
                     foreach (var profile in dev.ApplicationButtonProfiles)
+                    {
                         profile.Overrides ??= [];
+                        if (string.IsNullOrEmpty(profile.PackageFamilyName))
+                        {
+                            string? upgradedPfn = ApplicationButtonProfile.GetPackageFamilyNameFromPath(profile.ExecutablePath);
+                            if (upgradedPfn != null)
+                            {
+                                profile.PackageFamilyName = upgradedPfn;
+                                AppLogger.Info(
+                                    $"Upgraded app mapping to PFN: exe={profile.ExecutablePath}, pfn={upgradedPfn}",
+                                    "KeyMapping");
+                            }
+                        }
+                    }
                     if (dev.Mappings == null || dev.Mappings.Count == 0)
                     {
                         dev.Mappings = RemoteDevice.CreateDefaultMappings(dev.ModelType);

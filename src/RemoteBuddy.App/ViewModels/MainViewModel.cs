@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -67,6 +68,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<IntPtr, ulong> _rawAddresses = new();
     private readonly HashSet<IntPtr> _nonTargetRawHandles = new();
     private readonly HashSet<(ulong Address, InputSource Source, string Outcome)> _loggedButtonRoutes = [];
+    // Key-mapping diagnostics are deduplicated by the full resolution signature
+    // so repeated presses of the same button in the same app do not flood the log.
+    private readonly HashSet<(ulong Address, RemoteButton Button, string Signature)> _loggedMappingResolutions = [];
     private readonly Action<ConfiguredButtonAction>? _executeMappingOverride;
     private EtwButtonSource[] _etwSources = [];
     private CancellationTokenSource? _etwStartCts;
@@ -276,8 +280,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return true;
             }
 
-            string? foregroundPath = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture()?.ExecutablePath;
-            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foregroundPath);
+            var foreground = dev.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
+            var menuMapping = dev.ResolveButtonMapping(RemoteButton.Menu, foreground?.ExecutablePath, foreground?.PackageFamilyName);
             if (menuMapping != null && HasRemappedNonContextMenuAction(menuMapping))
             {
                 return true;
@@ -488,6 +492,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         foreach (ulong address in _readyAddresses.Except(addresses).ToArray())
         {
             _loggedButtonRoutes.RemoveWhere(entry => entry.Address == address);
+            _loggedMappingResolutions.RemoveWhere(entry => entry.Address == address);
             ResetDeviceGestures(address);
             lock (_etwProbeLock) _unboundEtwAddresses.Remove(address);
             foreach (var handle in _rawAddresses.Where(pair => pair.Value == address).Select(pair => pair.Key).ToArray())
@@ -1330,7 +1335,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (wasDown) return;
 
         var foreground = sourceDevice.ApplicationButtonProfiles.Count == 0 ? null : ForegroundApplication.Capture();
-        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, out bool usesApplicationOverride);
+        var mapping = sourceDevice.ResolveButtonMapping(button, foreground?.ExecutablePath, foreground?.PackageFamilyName, out bool usesApplicationOverride);
+        LogMappingResolution(sourceDevice, button, source, foreground, mapping, usesApplicationOverride);
         if (mapping != null &&
             ButtonActionCatalog.IsDirectional(button) &&
             mapping.GetEffectiveAction(ButtonTrigger.SingleClick).Action == ButtonAction.DirectPassthrough)
@@ -1370,6 +1376,46 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (isDown && button != RemoteButton.Voice && _loggedButtonRoutes.Add((address, source, outcome)))
                 AppLogger.Info($"Remote button routing: addr=0x{address:X12}, source={source}, button={button}, outcome={outcome}", "MainViewModel");
         }
+    }
+
+    /// <summary>
+    /// Emits one diagnostic line per distinct key-mapping resolution. PFN and
+    /// foreground application are included so it is possible to tell from the
+    /// log whether an app-specific mapping matched by stable package identity
+    /// or by legacy path fallback. Signatures are deduplicated per device to
+    /// avoid flooding the log on repeated presses in the same application.
+    /// </summary>
+    private void LogMappingResolution(
+        RemoteDevice device,
+        RemoteButton button,
+        InputSource source,
+        ForegroundApplication? foreground,
+        ButtonMapping? mapping,
+        bool usesApplicationOverride)
+    {
+        ulong address = device.BluetoothAddress;
+        string foregroundExe = foreground?.ExecutablePath is { Length: > 0 } path
+            ? Path.GetFileName(path)
+            : "<none>";
+        string foregroundPfn = foreground?.PackageFamilyName ?? "<none>";
+
+        var matchedProfile = device.ApplicationButtonProfiles.FirstOrDefault(profile =>
+            profile.Matches(foreground?.ExecutablePath, foreground?.PackageFamilyName));
+        string matchReason = matchedProfile?.GetMatchReason(foreground?.ExecutablePath, foreground?.PackageFamilyName)
+            ?? "<none>";
+        string profilePfn = matchedProfile?.PackageFamilyName ?? "<none>";
+        string resolvedAction = mapping?.GetEffectiveAction(ButtonTrigger.SingleClick).Action.ToString() ?? "<none>";
+
+        var resolution = $"kind={(usesApplicationOverride ? "app" : "generic")}, profilePfn={profilePfn}, " +
+            $"matchBy={matchReason}, action={resolvedAction}";
+        string signature = $"{foregroundExe}|{foregroundPfn}|{resolution}";
+        if (!_loggedMappingResolutions.Add((address, button, signature))) return;
+
+        AppLogger.Info(
+            $"Key mapping resolved: addr=0x{address:X12}, source={source}, button={button}, " +
+            $"foregroundExe={foregroundExe}, foregroundPfn={foregroundPfn}, " +
+            $"profiles={device.ApplicationButtonProfiles.Count}, {resolution}",
+            "KeyMapping");
     }
 
     private void ToggleOrHoldVoiceSession(ulong address, bool isDown)

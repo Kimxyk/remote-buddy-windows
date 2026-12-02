@@ -99,12 +99,16 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public RemoteDeviceInformation? GetDeviceInformation(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ConnectedDeviceInformation;
     public void SetDeviceVoiceSettings(RemoteDevice device)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        _voiceSettings[device.BluetoothAddress] = (device.Gain, device.VoiceButtonMode);
-        if (_remotes.TryGetValue(device.BluetoothAddress, out var existing))
+        if (device.BluetoothAddress == 0 || Volatile.Read(ref _disposed) != 0) return;
+        lock (_remotesLock)
         {
-            existing.Remote.CurrentGain = device.Gain;
-            existing.Remote.VoiceButtonMode = device.VoiceButtonMode;
+            if (Volatile.Read(ref _disposed) != 0) return;
+            _voiceSettings[device.BluetoothAddress] = (device.Gain, device.VoiceButtonMode);
+            if (_remotes.TryGetValue(device.BluetoothAddress, out var existing))
+            {
+                existing.Remote.CurrentGain = device.Gain;
+                existing.Remote.VoiceButtonMode = device.VoiceButtonMode;
+            }
         }
     }
 

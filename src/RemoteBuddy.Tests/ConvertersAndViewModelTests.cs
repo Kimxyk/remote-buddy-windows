@@ -31,6 +31,15 @@ public class ConvertersAndViewModelTests
         public RemoteDeviceInformation? ConnectedDeviceInformation { get; private set; }
         public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
         public bool ConnectResult { get; set; } = true;
+        public Dictionary<ulong, (float Gain, G9N9NVoiceButtonMode Mode)> VoiceSettings { get; } = [];
+
+        public void SetDeviceVoiceSettings(RemoteDevice device)
+        {
+            VoiceSettings[device.BluetoothAddress] = (device.Gain, device.VoiceButtonMode);
+            if (device.BluetoothAddress != ConnectedDeviceAddress) return;
+            CurrentGain = device.Gain;
+            VoiceButtonMode = device.VoiceButtonMode;
+        }
 
         public event Action<RemoteDevice>? DeviceDiscovered;
         public event Action<ulong, bool, string>? ConnectionStatusChanged;
@@ -513,6 +522,33 @@ public class ConvertersAndViewModelTests
         finally
         {
             if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void DevicesViewModel_OfflineUnselectedRemoteUpdatesReconnectPreferences()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"offline-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var active = new RemoteDevice { Id = "active", BluetoothAddress = 0x112233445566 };
+            var offline = new RemoteDevice { Id = "offline", BluetoothAddress = 0x112233445577 };
+            config.Current.Devices.AddRange([active, offline]);
+            config.Current.SelectedDeviceId = active.Id;
+            using var bluetooth = new DummyBluetoothManager { IsConnected = true, ConnectedDeviceAddress = active.BluetoothAddress };
+            using var vm = new DevicesViewModel(config, bluetooth);
+            Assert.Same(active, vm.SelectedDevice);
+            Assert.False(offline.IsConnected);
+
+            offline.Gain = 4.0f;
+            offline.VoiceButtonMode = G9N9NVoiceButtonMode.HoldToTalk;
+            Assert.Equal((offline.Gain, offline.VoiceButtonMode), bluetooth.VoiceSettings[offline.BluetoothAddress]);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
     }
 

@@ -247,18 +247,12 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         {
             if (e.PropertyName == nameof(RemoteDevice.Gain))
             {
-                if (dev.IsConnected || dev.Id == _config.Current.SelectedDeviceId || dev.BluetoothAddress == SelectedDevice?.BluetoothAddress)
-                {
-                    _bt.SetDeviceVoiceSettings(dev);
-                }
+                _bt.SetDeviceVoiceSettings(dev);
                 ScheduleGainSave();
             }
             else if (e.PropertyName == nameof(RemoteDevice.VoiceButtonMode))
             {
-                if (dev.IsConnected || dev.Id == _config.Current.SelectedDeviceId || dev.BluetoothAddress == SelectedDevice?.BluetoothAddress)
-                {
-                    _bt.SetDeviceVoiceSettings(dev);
-                }
+                _bt.SetDeviceVoiceSettings(dev);
                 _config.Save();
             }
         }

@@ -5,6 +5,8 @@ using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 
 namespace RemoteBuddy.App.ViewModels;
@@ -16,13 +18,81 @@ public partial class MappingViewModel
     public ObservableCollection<MappingApplicationScope> ApplicationScopes { get; } = new();
 
     [ObservableProperty]
+    private ObservableCollection<InstalledApplication> _availableApplications = new();
+
+    private bool _applicationsLoaded;
+
+    /// <summary>
+    /// Lazily populates the application dropdown. Called when the mapping page
+    /// is first shown, never from the ViewModel constructor, because enumeration
+    /// scans packages, manifests, registry and running processes synchronously.
+    /// </summary>
+    public void EnsureApplicationsLoaded()
+    {
+        if (_applicationsLoaded) return;
+        _applicationsLoaded = true;
+        RefreshAvailableApplications();
+    }
+
+    [ObservableProperty]
     private MappingApplicationScope? _selectedApplicationScope;
+
+    [ObservableProperty]
+    private InstalledApplication? _selectedInstalledApplication;
+
+    [ObservableProperty]
+    private InstalledApplication? _selectedCustomApplicationCandidate;
+
+    public void RefreshAvailableApplications(bool forceRefresh = false)
+    {
+        string? previous = SelectedInstalledApplication?.ExecutablePath;
+        string? previousCustom = SelectedCustomApplicationCandidate?.ExecutablePath;
+
+        // Build the full list first, then replace the collection in one shot so
+        // hundreds of entries do not raise hundreds of CollectionChanged events.
+        var items = new List<InstalledApplication>
+        {
+            new("选择已安装应用…", string.Empty, string.Empty)
+        };
+        items.AddRange(InstalledApplicationCatalog.GetInstalledApplications(forceRefresh));
+        AvailableApplications = new ObservableCollection<InstalledApplication>(items);
+
+        SelectedInstalledApplication = AvailableApplications.FirstOrDefault(app =>
+            !string.IsNullOrEmpty(previous) && string.Equals(app.ExecutablePath, previous, StringComparison.OrdinalIgnoreCase))
+            ?? AvailableApplications[0];
+        SelectedCustomApplicationCandidate = AvailableApplications.FirstOrDefault(app =>
+            !string.IsNullOrEmpty(previousCustom) && string.Equals(app.ExecutablePath, previousCustom, StringComparison.OrdinalIgnoreCase))
+            ?? AvailableApplications[0];
+    }
+
+    [RelayCommand]
+    public void AddSelectedApplication()
+    {
+        if (SelectedInstalledApplication is { ExecutablePath: { Length: > 0 } path } app)
+            AddApplicationMapping(path, app.PackageFamilyName);
+    }
+
+    [RelayCommand]
+    public void AddSelectedCustomApplication()
+    {
+        if (SelectedCustomApplicationCandidate is { ExecutablePath: { Length: > 0 } path })
+            AddCustomApplication(path);
+    }
+
+    [RelayCommand]
+    public void RefreshApplications() => RefreshAvailableApplications(forceRefresh: true);
 
     private bool _refreshingApplicationScopes;
     private ApplicationButtonProfile? ActiveApplicationProfile => SelectedApplicationScope?.Profile;
     public bool IsApplicationMapping => ActiveApplicationProfile != null;
     public string RestoreEditingActionLabel => IsApplicationMapping ? "继承通用动作" : "恢复此项默认";
     public string? ApplicationMappingPath => ActiveApplicationProfile?.ExecutablePath;
+
+    public string? ApplicationMappingIdentity => ActiveApplicationProfile is not { } profile
+        ? null
+        : string.IsNullOrEmpty(profile.PackageFamilyName)
+            ? profile.ExecutablePath
+            : $"{profile.ExecutablePath}\nPackageFamilyName: {profile.PackageFamilyName}";
     public bool CanApplyBrowserMapping => SelectedDevice?.ModelType == RemoteModelType.GoogleG9N9N &&
         (string.Equals(Path.GetFileName(ApplicationMappingPath), "chrome.exe", StringComparison.OrdinalIgnoreCase) ||
          string.Equals(Path.GetFileName(ApplicationMappingPath), "msedge.exe", StringComparison.OrdinalIgnoreCase));
@@ -41,6 +111,7 @@ public partial class MappingViewModel
     {
         OnPropertyChanged(nameof(IsApplicationMapping));
         OnPropertyChanged(nameof(ApplicationMappingPath));
+        OnPropertyChanged(nameof(ApplicationMappingIdentity));
         OnPropertyChanged(nameof(CanApplyBrowserMapping));
         OnPropertyChanged(nameof(RestoreEditingActionLabel));
         OnPropertyChanged(nameof(CanRestoreEditingDefault));
@@ -69,19 +140,34 @@ public partial class MappingViewModel
         NotifyApplicationScopeChanged();
     }
 
-    public void AddApplicationMapping(string executablePath)
+    public void AddApplicationMapping(string executablePath, string? packageFamilyName = null)
     {
-        if (SelectedDevice is not { } device || !File.Exists(executablePath) ||
+        // A packaged app's exe lives under WindowsApps, which a standard user
+        // cannot stat; File.Exists would silently reject a perfectly valid
+        // selection. Rely on the .exe extension and the catalog/PFN instead.
+        if (SelectedDevice is not { } device ||
             !string.Equals(Path.GetExtension(executablePath), ".exe", StringComparison.OrdinalIgnoreCase)) return;
 
         string path = Path.GetFullPath(executablePath);
-        var profile = device.ApplicationButtonProfiles.FirstOrDefault(candidate => candidate.Matches(path));
+        string? familyName = packageFamilyName ?? InstalledApplicationCatalog.TryGetPackageFamilyName(path);
+        AppLogger.Info(
+            $"Adding app mapping: exe={path}, pfn={familyName ?? "<none>"}, suppliedPfn={packageFamilyName ?? "<none>"}",
+            "KeyMapping");
+
+        var profile = device.ApplicationButtonProfiles
+            .FirstOrDefault(candidate => candidate.Matches(path, familyName));
         if (profile == null)
         {
-            profile = new ApplicationButtonProfile { ExecutablePath = path };
+            profile = new ApplicationButtonProfile { ExecutablePath = path, PackageFamilyName = familyName };
             var added = profile;
             _config.Update(_ => device.ApplicationButtonProfiles = [.. device.ApplicationButtonProfiles, added]);
         }
+        else if (string.IsNullOrEmpty(profile.PackageFamilyName) && !string.IsNullOrEmpty(familyName))
+        {
+            // Upgrade an existing path-based profile (or one created by manual browse).
+            _config.Update(_ => profile.PackageFamilyName = familyName);
+        }
+
         CloseEditor();
         RefreshApplicationScopes(profile);
         LoadMappings();

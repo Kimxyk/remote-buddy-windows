@@ -304,8 +304,11 @@ public class G9N9NSmartToggleTests
         typeof(WinRtBluetoothManager).GetField("_audioStartTcs",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(manager, opening);
         var events = new List<string>();
-        manager.VoiceSessionStarted += _ => events.Add("start");
-        manager.VoiceSessionEnded += _ => events.Add("end");
+        var lockStates = new List<bool>();
+        object stateLock = typeof(WinRtBluetoothManager).GetField("_stateLock",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(manager)!;
+        manager.VoiceSessionStarted += _ => { events.Add("start"); lockStates.Add(Monitor.IsEntered(stateLock)); };
+        manager.VoiceSessionEnded += _ => { events.Add("end"); lockStates.Add(Monitor.IsEntered(stateLock)); };
 
         manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 104]);
         Assert.True(await opening.Task.WaitAsync(TimeSpan.FromSeconds(1)));
@@ -316,6 +319,7 @@ public class G9N9NSmartToggleTests
 
         manager.Disconnect();
         Assert.Equal(["start", "end"], events);
+        Assert.Equal([false, false], lockStates);
         Assert.Null(arbiter.Owner);
         Assert.False(manager.HandleMicrophoneOpenWriteFailure(0, 0, opening));
 

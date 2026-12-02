@@ -104,6 +104,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private System.Threading.Timer? _smartToggleReopenTimer;
     public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
     private readonly object _stateLock = new();
+    private readonly Queue<Action> _voiceNotifications = new();
+    private bool _publishingVoiceNotifications;
 
     public event Action<RemoteDevice>? DeviceDiscovered;
     public event Action<ulong, bool, string>? ConnectionStatusChanged;
@@ -220,15 +222,27 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private void OnAudioPlayerRecoveryFailed(long playbackGeneration, string reason)
     {
+        int connection;
+        int session;
+        ulong address;
         lock (_stateLock)
         {
             if (Volatile.Read(ref _disposed) != 0 || playbackGeneration != _audioPlayer.PlaybackGeneration ||
                 _sessionState is not (BluetoothSessionState.Opening or BluetoothSessionState.Streaming)) return;
 
-            int connection = _connectionGeneration;
-            int session = _sessionGeneration;
-            AppLogger.Error($"WASAPI playback recovery failed: {reason}", component: "BluetoothManager");
-            AudioOutputFailed?.Invoke(CurrentEventAddress, reason);
+            connection = _connectionGeneration;
+            session = _sessionGeneration;
+            address = CurrentEventAddress;
+        }
+
+        AppLogger.Error($"WASAPI playback recovery failed: {reason}", component: "BluetoothManager");
+        try
+        {
+            if (playbackGeneration == _audioPlayer.PlaybackGeneration)
+                AudioOutputFailed?.Invoke(address, reason);
+        }
+        finally
+        {
             _ = StopVoiceSessionAsync(connection, session);
         }
     }
@@ -1109,7 +1123,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         catch (OperationCanceledException) { }
     }
 
-    public async Task<bool> StartVoiceSessionAsync()
+    public Task<bool> StartVoiceSessionAsync()
+    {
+        var result = StartVoiceSessionCoreAsync();
+        PublishVoiceNotifications();
+        return result;
+    }
+
+    private async Task<bool> StartVoiceSessionCoreAsync()
     {
         int currentConnGen;
         int currentSessGen;
@@ -1392,6 +1413,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
         }
 
+        PublishVoiceNotifications();
         AppLogger.Info("Voice session closed and audio stopped. State -> Idle", "BluetoothManager");
         return true;
     }
@@ -1577,8 +1599,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             AppLogger.Warn(reason, "BluetoothManager");
             _smartToggle.Reset();
             CancelSmartToggleReopenTimer();
-            _ = StopVoiceSessionAsync(connection, session);
         }
+        _ = StopVoiceSessionAsync(connection, session);
     }
 
     private async Task ReopenMicrophoneAsync(int connection, int session, ulong generation)
@@ -1915,6 +1937,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private void ProcessControlPacket(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
     {
+        try
+        {
+            ProcessControlPacketCore(data, capturedConnGen, capturedAudioGen, defaultCodec);
+        }
+        finally
+        {
+            PublishVoiceNotifications();
+        }
+    }
+
+    private void ProcessControlPacketCore(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
+    {
         byte opcode = data[0];
         switch (opcode)
         {
@@ -1998,7 +2032,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                 _smartToggle.EnterClosing();
                                 CancelSmartToggleReopenTimer();
                                 if (_currentSessionId != sessionId) _ = SendClosePacketAsync(sessionId);
-                                _ = StopVoiceSessionAsync(capturedConnGen, observedSessionGeneration);
+                                _voiceNotifications.Enqueue(() => _ = StopVoiceSessionAsync(capturedConnGen, observedSessionGeneration));
                                 return;
                             }
                         }
@@ -2058,8 +2092,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                 StartSessionWatchdogTimer();
                                 var confirmedOpenTcs = _audioStartTcs;
                                 _audioStartTcs = null;
-                                VoiceSessionStarted?.Invoke(CurrentEventAddress);
-                                confirmedOpenTcs.TrySetResult(true);
+                                QueueVoiceStarted(CurrentEventAddress, confirmedOpenTcs);
                             }
                         }
                     }
@@ -2094,8 +2127,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                     StartKeepaliveTimer();
                                     StartSessionWatchdogTimer();
                                     ulong eventAddress = CurrentEventAddress;
-                                    VoiceButtonPressed?.Invoke(eventAddress);
-                                    VoiceSessionStarted?.Invoke(eventAddress);
+                                    _voiceNotifications.Enqueue(() => VoiceButtonPressed?.Invoke(eventAddress));
+                                    QueueVoiceStarted(eventAddress);
                                 }
                             }
                             if (rollbackSendClose)
@@ -2176,7 +2209,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 lock (_stateLock)
                 {
                     if (capturedConnGen != _connectionGeneration) return;
-                    VoiceButtonPressed?.Invoke(CurrentEventAddress);
+                    ulong searchAddress = CurrentEventAddress;
+                    _voiceNotifications.Enqueue(() => VoiceButtonPressed?.Invoke(searchAddress));
                     if (_voiceArbiter?.Owner is { } owner && owner != this ||
                         _sessionState == BluetoothSessionState.Draining) return;
 
@@ -2193,7 +2227,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             AppLogger.Info("G9N9N smart-toggle voice key pressed again; stopping hands-free session", "BluetoothManager");
                             _smartToggle.EnterClosing();
                             CancelSmartToggleReopenTimer();
-                            _ = StopVoiceSessionAsync(capturedConnGen, _sessionGeneration);
+                            int closingSession = _sessionGeneration;
+                            _voiceNotifications.Enqueue(() => _ = StopVoiceSessionAsync(capturedConnGen, closingSession));
                             return;
                         }
                         if (!_smartToggle.IsActive) _smartToggle.BeginPhysicalPress(Environment.TickCount64);
@@ -2369,6 +2404,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
         }
 
+        PublishVoiceNotifications();
+
         if (hadConnection)
         {
             ConnectionStatusChanged?.Invoke(disconnectedAddress, false, disconnectReason ?? string.Empty);
@@ -2394,7 +2431,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
             if (!started)
             {
-                AudioOutputFailed?.Invoke(CurrentEventAddress, "虚拟音频驱动 VB-CABLE (CABLE Input) 未就绪或被占用");
+                ulong address = CurrentEventAddress;
+                _voiceNotifications.Enqueue(() => AudioOutputFailed?.Invoke(address, "虚拟音频驱动 VB-CABLE (CABLE Input) 未就绪或被占用"));
             }
             return started;
         }
@@ -2406,8 +2444,63 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private void EndVoiceSession(ulong bluetoothAddress)
     {
-        try { VoiceSessionEnded?.Invoke(bluetoothAddress); }
-        finally { _voiceArbiter?.Release(this); }
+        _voiceArbiter?.Release(this);
+        _voiceNotifications.Enqueue(() => VoiceSessionEnded?.Invoke(bluetoothAddress));
+    }
+
+    private void QueueVoiceStarted(ulong address, TaskCompletionSource<bool>? confirmation = null)
+    {
+        int connection = _connectionGeneration;
+        int session = _sessionGeneration;
+        _voiceNotifications.Enqueue(() =>
+        {
+            bool isCurrent;
+            lock (_stateLock)
+            {
+                isCurrent = connection == _connectionGeneration && session == _sessionGeneration &&
+                    _sessionState == BluetoothSessionState.Streaming;
+            }
+
+            try
+            {
+                if (isCurrent) VoiceSessionStarted?.Invoke(address);
+            }
+            finally
+            {
+                confirmation?.TrySetResult(isCurrent);
+            }
+        });
+    }
+
+    // State changes enqueue under _stateLock. A single caller publishes them in
+    // FIFO order after leaving the lock, including events queued by subscribers.
+    private void PublishVoiceNotifications()
+    {
+        if (Monitor.IsEntered(_stateLock)) return;
+        lock (_stateLock)
+        {
+            if (_publishingVoiceNotifications || _voiceNotifications.Count == 0) return;
+            _publishingVoiceNotifications = true;
+        }
+
+        while (true)
+        {
+            Action notify;
+            lock (_stateLock)
+            {
+                if (!_voiceNotifications.TryDequeue(out notify!))
+                {
+                    _publishingVoiceNotifications = false;
+                    return;
+                }
+            }
+
+            try { notify(); }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Voice event subscriber failed", ex, "BluetoothManager");
+            }
+        }
     }
 
     public void Dispose()

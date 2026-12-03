@@ -39,6 +39,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal Func<string, bool> SendShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
+    internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapterForTest { get; set; } = BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
+    internal Func<bool>? IsBthPortConfiguredForTest { get; set; }
+    internal Func<bool>? IsBthPortJustConfiguredForTest { get; set; }
     internal ActionFeedbackCenter ActionFeedbackCenter { get; }
     internal IUsbKeyboardSender UsbKeyboardForTest
     {
@@ -162,8 +165,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(EtwIndicatorColor))]
     private EtwCaptureStatus _etwCaptureStatus = EtwCaptureStatus.Idle;
 
-    private enum WarningKind { None, Audio, Etw, UsbKeyboard }
+    private enum WarningKind { None, Audio, Etw, UsbKeyboard, TruncatedInput }
     private WarningKind _activeWarningKind;
+    private bool _isRestartingBluetoothAdapter;
 
     public string EtwIndicatorText => EtwCaptureStatus switch
     {
@@ -397,6 +401,42 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case WarningKind.Etw:
                 RetryEtwCapture();
                 break;
+            case WarningKind.TruncatedInput:
+                if (WarningBannerActionText == "以管理员身份重启")
+                    RestartAsAdministrator();
+                else
+                    _ = RestartBluetoothAdapterFromBannerAsync();
+                break;
+        }
+    }
+
+    private async Task RestartBluetoothAdapterFromBannerAsync()
+    {
+        if (_isRestartingBluetoothAdapter) return;
+        _isRestartingBluetoothAdapter = true;
+        _activeWarningKind = WarningKind.TruncatedInput;
+        WarningBannerMessage = "正在重启系统蓝牙适配器以使 BthPort 设置生效，请稍候…";
+        WarningBannerActionText = string.Empty;
+
+        try
+        {
+            var (success, message) = await RestartBluetoothAdapterForTest();
+            if (_activeWarningKind != WarningKind.TruncatedInput) return;
+            WarningBannerMessage = message;
+            bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
+            WarningBannerActionText = !success && !IsAdministratorForTest() && !configured
+                ? "以管理员身份重启"
+                : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            if (_activeWarningKind != WarningKind.TruncatedInput) return;
+            WarningBannerMessage = $"重启蓝牙适配器失败：{ex.Message}";
+            WarningBannerActionText = "重启蓝牙适配器";
+        }
+        finally
+        {
+            _isRestartingBluetoothAdapter = false;
         }
     }
 
@@ -821,7 +861,33 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             if (ActiveOnboardingVm?.SelectedDevice?.BluetoothAddress == address)
+            {
                 ActiveOnboardingVm.NotifyTruncatedPacketDetected();
+                return;
+            }
+
+            if (_activeWarningKind is WarningKind.None or WarningKind.TruncatedInput && !_isRestartingBluetoothAdapter)
+            {
+                bool justConfigured = IsBthPortJustConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.JustConfigured;
+                bool configured = IsBthPortConfiguredForTest?.Invoke() ?? BthPortRegistryHelper.IsConfigured();
+                bool isAdmin = IsAdministratorForTest();
+                _activeWarningKind = WarningKind.TruncatedInput;
+                if (justConfigured || configured)
+                {
+                    WarningBannerMessage = "检测到遥控器普通按键活动，但 Windows 未提供键码。请重启蓝牙适配器或重启电脑以使 BthPort 设置生效。";
+                    WarningBannerActionText = "重启蓝牙适配器";
+                }
+                else if (isAdmin)
+                {
+                    WarningBannerMessage = "检测到遥控器普通按键活动，但 Windows 省略了键码。请重启蓝牙适配器以写入并应用 BthPort 注册表设置。";
+                    WarningBannerActionText = "重启蓝牙适配器";
+                }
+                else
+                {
+                    WarningBannerMessage = "检测到遥控器普通按键活动，但 Windows 省略了键码。需要以管理员身份运行以写入 BthPort 注册表设置后重启蓝牙适配器。";
+                    WarningBannerActionText = "以管理员身份重启";
+                }
+            }
         });
     }
 
@@ -880,6 +946,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 address == 0 ? !_bluetoothManager.IsDeviceReady(device.BluetoothAddress) : device.BluetoothAddress == address))
             {
                 device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Unverified;
+            }
+            if (_activeWarningKind == WarningKind.TruncatedInput &&
+                !_isRestartingBluetoothAdapter &&
+                KnownRemotes().All(device => device.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.MissingKeyCode))
+            {
+                DismissWarningBanner();
             }
 
             bool matchesActiveVoice = address == 0 || !anyConnected || _activeVoiceSession?.DeviceAddress == address;
@@ -1224,6 +1296,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             foreach (var device in KnownRemotes().Where(device => device.BluetoothAddress == address))
                 device.OrdinaryButtonCapture = OrdinaryButtonCaptureStatus.Decoded;
+            if (_activeWarningKind == WarningKind.TruncatedInput &&
+                KnownRemotes().All(device => device.OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.MissingKeyCode))
+            {
+                DismissWarningBanner();
+            }
 
             AppLogger.Info($"Ordinary button decoded: addr=0x{address:X12}, source={source}, button={button}", "MainViewModel");
         }

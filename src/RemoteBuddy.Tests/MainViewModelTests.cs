@@ -1016,6 +1016,72 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public async Task ChromecastTruncatedPacket_OutsideOnboarding_RaisesActionableWarningBanner_AndDecodedClearsIt()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"truncated-banner-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var dev = new RemoteDevice { Id = "A", BluetoothAddress = 0x111111111111, Name = "G9N9N" };
+            config.Current.Devices.Add(dev);
+            using var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = dev.BluetoothAddress };
+            bluetooth.ReadyAddresses.Add(dev.BluetoothAddress);
+
+            bool configured = false;
+            bool justConfigured = false;
+            bool isAdmin = false;
+            int adapterRestartCalls = 0;
+            bool adminRestarted = false;
+
+            using var vm = new MainViewModel(config, bluetooth, _ => { })
+            {
+                IsAdministratorForTest = () => isAdmin,
+                IsBthPortConfiguredForTest = () => configured,
+                IsBthPortJustConfiguredForTest = () => justConfigured,
+                RestartAsAdministratorForTest = () =>
+                {
+                    adminRestarted = true;
+                    return false;
+                },
+                RestartBluetoothAdapterForTest = () =>
+                {
+                    adapterRestartCalls++;
+                    return Task.FromResult((true, "蓝牙适配器已重启！"));
+                }
+            };
+
+            // Non-admin + unconfigured prompts to restart as administrator.
+            vm.OnChromecastTruncatedPacketDetected(dev.BluetoothAddress);
+            Assert.True(vm.HasWarningBanner);
+            Assert.Equal("以管理员身份重启", vm.WarningBannerActionText);
+            vm.ExecuteWarningBannerAction();
+            Assert.True(adminRestarted);
+
+            // Configured / just-configured prompts to restart Bluetooth adapter and invokes adapter restart.
+            justConfigured = true;
+            configured = true;
+            vm.OnChromecastTruncatedPacketDetected(dev.BluetoothAddress);
+            Assert.True(vm.HasWarningBanner);
+            Assert.Equal("重启蓝牙适配器", vm.WarningBannerActionText);
+            vm.ExecuteWarningBannerAction();
+            await Task.Delay(50);
+            Assert.Equal(1, adapterRestartCalls);
+            Assert.Equal("蓝牙适配器已重启！", vm.WarningBannerMessage);
+            Assert.Equal(string.Empty, vm.WarningBannerActionText);
+
+            // Re-triggering then decoding a real button clears the banner.
+            vm.OnChromecastTruncatedPacketDetected(dev.BluetoothAddress);
+            Assert.True(vm.HasWarningBanner);
+            vm.HandleDeviceButton(dev.BluetoothAddress, RemoteButton.Ok, true, MainViewModel.InputSource.Etw);
+            Assert.False(vm.HasWarningBanner);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void VoiceButtonPressed_WithDeviceAddress_ReachesOnboardingWithoutActiveVoiceStream()
     {
         string path = Path.Combine(Path.GetTempPath(), $"voice-btn-onb-{Guid.NewGuid():N}.json");

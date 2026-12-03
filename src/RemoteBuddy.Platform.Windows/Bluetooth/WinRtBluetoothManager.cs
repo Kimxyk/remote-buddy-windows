@@ -38,6 +38,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         bool PrecededByDrop,
         TaskCompletionSource<bool>? Completion);
 
+    private static readonly TimeSpan VoiceHandshakeTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DeviceLookupTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan EtwLayoutTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MicOpenWriteTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan AudioStartWaitTimeout = TimeSpan.FromMilliseconds(2500);
     private static readonly TimeSpan MicCloseWriteTimeout = TimeSpan.FromMilliseconds(1500);
@@ -363,32 +366,16 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             Volatile.Write(ref _deviceAddress, (long)bluetoothAddress);
         }
 
-        void CleanupAttempt(BluetoothLEDevice? localDev)
-        {
-            localDev?.Dispose();
-            bool shouldDisconnect = false;
-            lock (_stateLock)
-            {
-                if (targetConnGen == _connectionGeneration)
-                {
-                    if (_gattService != null)
-                    {
-                        try { _gattService.Dispose(); } catch { }
-                        _gattService = null;
-                    }
-                    shouldDisconnect = true;
-                }
-            }
+        void CleanupAttempt() => Disconnect(string.Empty, expectedConnectionGeneration: targetConnGen);
 
-            if (shouldDisconnect)
-            {
-                Disconnect();
-            }
-        }
-
+        using var handshakeDeadline = CancellationTokenSource.CreateLinkedTokenSource(connToken);
+        handshakeDeadline.CancelAfter(VoiceHandshakeTimeout);
+        CancellationToken handshakeToken = handshakeDeadline.Token;
+        GattDeviceService? unownedAtvvService = null;
         try
         {
-            var device = await BluetoothLEDevice.FromBluetoothAddressAsync(bluetoothAddress);
+            var device = await AwaitWinRtOperationAsync(() => BluetoothLEDevice.FromBluetoothAddressAsync(bluetoothAddress),
+                handshakeToken, lateDevice => lateDevice?.Dispose()).ConfigureAwait(false);
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
@@ -400,7 +387,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 if (device == null)
                 {
                     AppLogger.Error($"BluetoothLEDevice.FromBluetoothAddressAsync returned null for 0x{bluetoothAddress:X12}", component: "BluetoothManager");
-                    CleanupAttempt(null);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "无法获取蓝牙设备");
                     return false;
                 }
@@ -412,7 +399,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             AppLogger.Info($"Device object obtained: '{device.Name}' ({device.DeviceId}), status: {device.ConnectionStatus}", "BluetoothManager");
 
             // Discover Service
-            var servicesResult = await device.GetGattServicesForUuidAsync(ATVVProtocol.ServiceUuid);
+            var servicesResult = await AwaitWinRtOperationAsync(() => device.GetGattServicesForUuidAsync(ATVVProtocol.ServiceUuid),
+                handshakeToken, DisposeServices).ConfigureAwait(false);
             if (servicesResult.Status != GattCommunicationStatus.Success || servicesResult.Services.Count == 0)
             {
                 bool stale;
@@ -423,7 +411,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     {
                         try { s.Dispose(); } catch { }
                     }
-                    servicesResult = await device.GetGattServicesForUuidAsync(ATVVProtocol.ServiceUuid, BluetoothCacheMode.Uncached);
+                    servicesResult = await AwaitWinRtOperationAsync(
+                        () => device.GetGattServicesForUuidAsync(ATVVProtocol.ServiceUuid, BluetoothCacheMode.Uncached),
+                        handshakeToken, DisposeServices).ConfigureAwait(false);
                 }
             }
 
@@ -436,7 +426,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     {
                         try { s.Dispose(); } catch { }
                     }
-                    device.Dispose();
                     return false;
                 }
 
@@ -447,42 +436,40 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         try { s.Dispose(); } catch { }
                     }
                     AppLogger.Error($"Failed to discover ATVV GATT service {ATVVProtocol.ServiceUuid}: Status={servicesResult.Status}, Count={servicesResult.Services.Count}", component: "BluetoothManager");
-                    CleanupAttempt(device);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "未找到语音服务 (ATVV)");
                     return false;
                 }
 
-                service = servicesResult.Services[0];
+                service = unownedAtvvService = servicesResult.Services[0];
                 for (int i = 1; i < servicesResult.Services.Count; i++)
                 {
                     try { servicesResult.Services[i].Dispose(); } catch { }
                 }
             }
 
-            var charsResult = await service.GetCharacteristicsAsync();
+            var charsResult = await AwaitWinRtOperationAsync(service.GetCharacteristicsAsync, handshakeToken).ConfigureAwait(false);
             if (charsResult.Status != GattCommunicationStatus.Success)
             {
                 bool stale;
                 lock (_stateLock) stale = targetConnGen != _connectionGeneration;
                 if (!stale)
                 {
-                    charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
+                    charsResult = await AwaitWinRtOperationAsync(
+                        () => service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached), handshakeToken).ConfigureAwait(false);
                 }
             }
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
                 {
-                    try { service.Dispose(); } catch { }
-                    device.Dispose();
                     return false;
                 }
 
                 if (charsResult.Status != GattCommunicationStatus.Success)
                 {
-                    try { service.Dispose(); } catch { }
                     AppLogger.Error($"Failed to discover ATVV characteristics: Status={charsResult.Status}", component: "BluetoothManager");
-                    CleanupAttempt(device);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "获取服务特征失败");
                     return false;
                 }
@@ -502,17 +489,12 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (tx == null || audio == null || control == null)
             {
                 AppLogger.Error($"Missing required ATVV characteristics: TX={(tx != null)}, Audio={(audio != null)}, Control={(control != null)}", component: "BluetoothManager");
-                try { service.Dispose(); } catch { }
                 lock (_stateLock)
                 {
                     if (targetConnGen == _connectionGeneration)
                     {
-                        CleanupAttempt(device);
+                        CleanupAttempt();
                         ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "缺少必要的 ATVV 特征");
-                    }
-                    else
-                    {
-                        device.Dispose();
                     }
                 }
                 return false;
@@ -524,24 +506,31 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             {
                 if (targetConnGen != _connectionGeneration)
                 {
-                    service.Dispose();
-                    device.Dispose();
                     return false;
                 }
 
                 _gattService = service;
+                unownedAtvvService = null;
                 _txCharacteristic = tx;
                 _audioCharacteristic = audio;
                 _controlCharacteristic = control;
                 _capabilitiesTcs = capabilitiesTcs;
                 _lowNibbleFirst = device.Name.Contains("arn9", StringComparison.OrdinalIgnoreCase);
+
+                // Listen before enabling notifications and publish the handlers
+                // under the same lock used by disconnect to unregister them.
+                audio.ValueChanged += OnAudioValueChanged;
+                control.ValueChanged += OnControlValueChanged;
             }
 
             // Keep the DIS model check before audio setup for Xiaomi ARN9 decoding.
             var information = new RemoteDeviceInformation(bluetoothAddress);
             if (!isChromecast)
             {
-                information = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: false);
+                using var modelDeadline = CancellationTokenSource.CreateLinkedTokenSource(handshakeToken);
+                modelDeadline.CancelAfter(TimeSpan.FromMilliseconds(750));
+                information = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: false,
+                    cancellationToken: modelDeadline.Token).ConfigureAwait(false);
                 lock (_stateLock)
                 {
                     if (targetConnGen != _connectionGeneration) return false;
@@ -557,7 +546,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             {
                 // Read the protocol-critical version before accepting voice events. Other
                 // device details remain asynchronous so they don't delay connection readiness.
-                using var versionDeadline = CancellationTokenSource.CreateLinkedTokenSource(connToken);
+                using var versionDeadline = CancellationTokenSource.CreateLinkedTokenSource(handshakeToken);
                 versionDeadline.CancelAfter(TimeSpan.FromMilliseconds(750));
                 information = await ReadDeviceInformationAsync(device, information, includeHardwareDetails: false,
                     pnpOnly: true, cancellationToken: versionDeadline.Token).ConfigureAwait(false);
@@ -575,52 +564,38 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 }
             }
 
-            // Listen before CCCD activation so the initial capabilities notification is captured.
-            audio.ValueChanged += OnAudioValueChanged;
-            control.ValueChanged += OnControlValueChanged;
-
             // Subscribe notifications
-            var audioStatus = await audio.WriteClientCharacteristicConfigurationDescriptorAsync(
-                GattClientCharacteristicConfigurationDescriptorValue.Notify);
+            var audioStatus = await AwaitWinRtOperationAsync(() => audio.WriteClientCharacteristicConfigurationDescriptorAsync(
+                GattClientCharacteristicConfigurationDescriptorValue.Notify), handshakeToken).ConfigureAwait(false);
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
                 {
-                    try { audio.ValueChanged -= OnAudioValueChanged; } catch { }
-                    try { control.ValueChanged -= OnControlValueChanged; } catch { }
-                    device.Dispose();
                     return false;
                 }
 
                 if (audioStatus != GattCommunicationStatus.Success)
                 {
                     AppLogger.Error($"Failed to subscribe to Audio notifications: Status={audioStatus}", component: "BluetoothManager");
-                    try { audio.ValueChanged -= OnAudioValueChanged; } catch { }
-                    try { control.ValueChanged -= OnControlValueChanged; } catch { }
-                    CleanupAttempt(device);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "订阅音频通知失败");
                     return false;
                 }
             }
 
-            var controlStatus = await control.WriteClientCharacteristicConfigurationDescriptorAsync(
-                GattClientCharacteristicConfigurationDescriptorValue.Notify);
+            var controlStatus = await AwaitWinRtOperationAsync(() => control.WriteClientCharacteristicConfigurationDescriptorAsync(
+                GattClientCharacteristicConfigurationDescriptorValue.Notify), handshakeToken).ConfigureAwait(false);
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
                 {
-                    try { audio.ValueChanged -= OnAudioValueChanged; } catch { }
-                    try { control.ValueChanged -= OnControlValueChanged; } catch { }
-                    device.Dispose();
                     return false;
                 }
 
                 if (controlStatus != GattCommunicationStatus.Success)
                 {
                     AppLogger.Error($"Failed to subscribe to Control notifications: Status={controlStatus}", component: "BluetoothManager");
-                    try { audio.ValueChanged -= OnAudioValueChanged; } catch { }
-                    try { control.ValueChanged -= OnControlValueChanged; } catch { }
-                    CleanupAttempt(device);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "订阅控制通知失败");
                     return false;
                 }
@@ -628,19 +603,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             // Negotiate capabilities before declaring ready
             byte[] getCaps = ATVVProtocol.BuildGetCapabilities();
-            var writeStatus = await WriteCharacteristicWithTimeoutAsync(tx, getCaps, TimeSpan.FromSeconds(3), connToken).ConfigureAwait(false);
+            var writeStatus = await WriteCharacteristicWithTimeoutAsync(tx, getCaps, TimeSpan.FromSeconds(3), handshakeToken).ConfigureAwait(false);
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
                 {
-                    device.Dispose();
                     return false;
                 }
 
                 if (writeStatus != GattCommunicationStatus.Success)
                 {
                     AppLogger.Error($"Failed to write ATVV GetCapabilities command: Status={writeStatus}", component: "BluetoothManager");
-                    CleanupAttempt(device);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "下发能力协商命令失败");
                     return false;
                 }
@@ -649,13 +623,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             AppLogger.Info(
                 $"ATVV GetCapabilities sent, awaiting remote response... (txProps={tx.CharacteristicProperties}, writeOption={SelectWriteOption(tx.CharacteristicProperties)})",
                 "BluetoothManager");
-            var completedTask = await Task.WhenAny(capabilitiesTcs.Task, Task.Delay(5000));
+            var completedTask = await Task.WhenAny(capabilitiesTcs.Task, Task.Delay(5000, handshakeToken)).ConfigureAwait(false);
+            handshakeToken.ThrowIfCancellationRequested();
             ATVVCapabilities? capabilities;
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
                 {
-                    device.Dispose();
                     return false;
                 }
 
@@ -663,7 +637,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 if (capabilities == null)
                 {
                     AppLogger.Warn("ATVV capabilities negotiation timed out or failed 16kHz validation", "BluetoothManager");
-                    CleanupAttempt(device);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "能力协商超时或不支持 16kHz 编码");
                     return false;
                 }
@@ -673,10 +647,14 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             Guid? foundContainerId = null;
             try
             {
-                var devInfo = await global::Windows.Devices.Enumeration.DeviceInformation.CreateFromIdAsync(
-                    device.DeviceId,
-                    new[] { "System.Devices.Aep.ContainerId" },
-                    global::Windows.Devices.Enumeration.DeviceInformationKind.AssociationEndpoint);
+                using var lookupDeadline = CancellationTokenSource.CreateLinkedTokenSource(connToken);
+                lookupDeadline.CancelAfter(DeviceLookupTimeout);
+                var devInfo = await AwaitWinRtOperationAsync(
+                    () => global::Windows.Devices.Enumeration.DeviceInformation.CreateFromIdAsync(
+                        device.DeviceId,
+                        new[] { "System.Devices.Aep.ContainerId" },
+                        global::Windows.Devices.Enumeration.DeviceInformationKind.AssociationEndpoint),
+                    lookupDeadline.Token).ConfigureAwait(false);
                 if (devInfo != null && devInfo.Properties.TryGetValue("System.Devices.Aep.ContainerId", out object? cObj) && cObj is Guid guidVal && guidVal != Guid.Empty)
                 {
                     foundContainerId = guidVal;
@@ -684,6 +662,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
             catch { }
 
+            connToken.ThrowIfCancellationRequested();
             if (!foundContainerId.HasValue)
             {
                 foundContainerId = Input.RawInputReceiver.GetDeviceContainerId(device.DeviceId);
@@ -692,12 +671,15 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             EtwAttributeFilter discoveredFilter = default;
             if (isChromecast)
             {
+                using var layoutDeadline = CancellationTokenSource.CreateLinkedTokenSource(connToken);
+                layoutDeadline.CancelAfter(EtwLayoutTimeout);
                 discoveredFilter = await DiscoverChromecastAttributeFilterAsync(
                     device,
                     service,
                     tx.AttributeHandle,
                     audio.AttributeHandle,
-                    control.AttributeHandle).ConfigureAwait(false);
+                    control.AttributeHandle,
+                    layoutDeadline.Token).ConfigureAwait(false);
             }
 
             lock (_stateLock)
@@ -705,7 +687,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 if (targetConnGen != _connectionGeneration)
                 {
                     // Stale connection attempt superseded while querying ContainerId
-                    device.Dispose();
                     return false;
                 }
 
@@ -724,6 +705,16 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _ = LoadBatteryLevelAsync(device, targetConnGen);
             return true;
         }
+        catch (OperationCanceledException) when (connToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            AppLogger.Warn($"Timed out negotiating Bluetooth connection for 0x{bluetoothAddress:X12}", "BluetoothManager");
+            Disconnect("蓝牙语音服务协商超时", expectedConnectionGeneration: targetConnGen);
+            return false;
+        }
         catch (Exception ex)
         {
             AppLogger.Error($"Exception during ConnectAsync for 0x{bluetoothAddress:X12}", ex, "BluetoothManager");
@@ -731,11 +722,15 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             {
                 if (targetConnGen == _connectionGeneration)
                 {
-                    CleanupAttempt(null);
+                    CleanupAttempt();
                     ConnectionStatusChanged?.Invoke(bluetoothAddress, false, "连接异常: " + ex.Message);
                 }
             }
             return false;
+        }
+        finally
+        {
+            try { unownedAtvvService?.Dispose(); } catch { }
         }
     }
 
@@ -744,7 +739,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         GattDeviceService activeAtvvService,
         ushort txHandle,
         ushort audioHandle,
-        ushort controlHandle)
+        ushort controlHandle,
+        CancellationToken cancellationToken)
     {
         ushort[] rawPriority = new ushort[] { txHandle, audioHandle, controlHandle }
             .Where(h => h != 0)
@@ -753,9 +749,24 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             .ToArray();
         ushort[] fallbackExcluded = ExpandHandlePairs(rawPriority);
 
+        void ReleaseLayoutServices(GattDeviceServicesResult result)
+        {
+            foreach (var service in result.Services)
+            {
+                try
+                {
+                    // Cached WinRT instances can be shared with the active subscriptions.
+                    if (!ReferenceEquals(service, activeAtvvService) && service.Uuid != ATVVProtocol.ServiceUuid)
+                        service.Dispose();
+                }
+                catch { }
+            }
+        }
+
         try
         {
-            var servicesResult = await device.GetGattServicesAsync(BluetoothCacheMode.Cached).AsTask().ConfigureAwait(false);
+            var servicesResult = await AwaitWinRtOperationAsync(() => device.GetGattServicesAsync(BluetoothCacheMode.Cached),
+                cancellationToken, ReleaseLayoutServices).ConfigureAwait(false);
             try
             {
                 if (servicesResult.Status != GattCommunicationStatus.Success || servicesResult.Services.Count == 0)
@@ -780,7 +791,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
                     try
                     {
-                        var charsResult = await svc.GetCharacteristicsAsync(BluetoothCacheMode.Cached).AsTask().ConfigureAwait(false);
+                        var charsResult = await AwaitWinRtOperationAsync(
+                            () => svc.GetCharacteristicsAsync(BluetoothCacheMode.Cached), cancellationToken).ConfigureAwait(false);
                         if (charsResult.Status == GattCommunicationStatus.Success)
                         {
                             foreach (var ch in charsResult.Characteristics)
@@ -792,7 +804,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             }
                         }
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         AppLogger.Debug($"Non-HID characteristic scan skipped for service {svc.Uuid}: {ex.Message}", "BluetoothManager");
                     }
@@ -804,20 +816,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             }
             finally
             {
-                foreach (var svc in servicesResult.Services)
-                {
-                    // Never dispose the cached WinRT instance backing the active ATVV subscriptions.
-                    if (!ReferenceEquals(svc, activeAtvvService) && svc.Uuid != ATVVProtocol.ServiceUuid)
-                    {
-                        try { svc.Dispose(); } catch { }
-                    }
-                }
+                ReleaseLayoutServices(servicesResult);
             }
         }
         catch (Exception ex)
         {
             AppLogger.Info(
-                $"G9N9N GATT layout discovery failed for 0x{device.BluetoothAddress:X12}: {ex.Message}; falling back to priority exclusions [{string.Join(", ", fallbackExcluded.Select(h => $"0x{h:X4}"))}]",
+                $"G9N9N GATT layout discovery did not complete: {ex.Message}; falling back to priority exclusions [{string.Join(", ", fallbackExcluded.Select(h => $"0x{h:X4}"))}]",
                 "BluetoothManager");
             return new EtwAttributeFilter(0, 0, fallbackExcluded);
         }
@@ -1100,7 +1105,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     {
         try
         {
-            var result = await device.GetGattServicesForUuidAsync(DeviceInformationServiceUuid).AsTask(cancellationToken).ConfigureAwait(false);
+            var result = await AwaitWinRtOperationAsync(() => device.GetGattServicesForUuidAsync(DeviceInformationServiceUuid),
+                cancellationToken, DisposeServices).ConfigureAwait(false);
             if (result.Services.Count == 0) return information;
 
             try
@@ -1117,15 +1123,15 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     };
                 }
 
-                var model = await ReadDeviceInformationValueAsync(service, ModelNumberUuid).ConfigureAwait(false);
+                var model = await ReadDeviceInformationValueAsync(service, ModelNumberUuid, cancellationToken).ConfigureAwait(false);
                 information = information with { ModelNumber = RemoteDeviceInformation.DecodeDeviceString(model) ?? information.ModelNumber };
                 if (!includeHardwareDetails) return information;
 
-                var firmware = await ReadDeviceInformationValueAsync(service, FirmwareRevisionUuid).ConfigureAwait(false);
-                var hardware = await ReadDeviceInformationValueAsync(service, HardwareRevisionUuid).ConfigureAwait(false);
-                var software = await ReadDeviceInformationValueAsync(service, SoftwareRevisionUuid).ConfigureAwait(false);
-                var manufacturer = await ReadDeviceInformationValueAsync(service, ManufacturerNameUuid).ConfigureAwait(false);
-                var pnpId = await ReadDeviceInformationValueAsync(service, PnpIdUuid).ConfigureAwait(false);
+                var firmware = await ReadDeviceInformationValueAsync(service, FirmwareRevisionUuid, cancellationToken).ConfigureAwait(false);
+                var hardware = await ReadDeviceInformationValueAsync(service, HardwareRevisionUuid, cancellationToken).ConfigureAwait(false);
+                var software = await ReadDeviceInformationValueAsync(service, SoftwareRevisionUuid, cancellationToken).ConfigureAwait(false);
+                var manufacturer = await ReadDeviceInformationValueAsync(service, ManufacturerNameUuid, cancellationToken).ConfigureAwait(false);
+                var pnpId = await ReadDeviceInformationValueAsync(service, PnpIdUuid, cancellationToken).ConfigureAwait(false);
                 return information with
                 {
                     FirmwareRevision = RemoteDeviceInformation.DecodeDeviceString(firmware),
@@ -1153,11 +1159,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     {
         try
         {
-            var characteristics = await service.GetCharacteristicsForUuidAsync(uuid).AsTask(cancellationToken).ConfigureAwait(false);
+            var characteristics = await AwaitWinRtOperationAsync(
+                () => service.GetCharacteristicsForUuidAsync(uuid), cancellationToken).ConfigureAwait(false);
             if (characteristics.Status != GattCommunicationStatus.Success || characteristics.Characteristics.Count == 0)
                 return null;
 
-            var value = await characteristics.Characteristics[0].ReadValueAsync().AsTask(cancellationToken).ConfigureAwait(false);
+            var value = await AwaitWinRtOperationAsync(
+                characteristics.Characteristics[0].ReadValueAsync, cancellationToken).ConfigureAwait(false);
             if (value.Status != GattCommunicationStatus.Success || value.Value == null) return null;
             CryptographicBuffer.CopyToByteArray(value.Value, out var bytes);
             return bytes;
@@ -1192,6 +1200,48 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
 
         return GattWriteOption.WriteWithoutResponse;
+    }
+
+    private static async Task<T> AwaitWinRtOperationAsync<T>(
+        Func<IAsyncOperation<T>> begin, CancellationToken cancellationToken, Action<T>? discardResult = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var operation = begin();
+        try
+        {
+            return await AwaitGattResultAsync(operation.AsTask(), cancellationToken, discardResult).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { operation.Cancel(); } catch { }
+            throw;
+        }
+    }
+
+    internal static async Task<T> AwaitGattResultAsync<T>(
+        Task<T> pending, CancellationToken cancellationToken, Action<T>? discardResult = null)
+    {
+        try
+        {
+            return await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Windows can finish discovery after the caller has moved to
+            // another connection generation. Release any result it still returns.
+            _ = pending.ContinueWith(completed =>
+            {
+                if (completed.IsCompletedSuccessfully)
+                {
+                    try { discardResult?.Invoke(completed.Result); } catch { }
+                }
+                else
+                {
+                    _ = completed.Exception;
+                }
+            }, TaskScheduler.Default);
+            throw;
+        }
     }
 
     private static async Task<GattCommunicationStatus> WriteCharacteristicWithTimeoutAsync(
@@ -2560,7 +2610,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     public void Disconnect() => Disconnect(string.Empty);
 
-    private void Disconnect(string? disconnectReason, BluetoothLEDevice? expectedDevice = null)
+    private void Disconnect(string? disconnectReason, BluetoothLEDevice? expectedDevice = null,
+        int? expectedConnectionGeneration = null)
     {
         bool hadConnection = false;
         ulong disconnectedAddress = 0;
@@ -2572,7 +2623,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
         lock (_stateLock)
         {
-            if (expectedDevice != null && _connectedDevice != expectedDevice) return;
+            if (expectedDevice != null && _connectedDevice != expectedDevice ||
+                expectedConnectionGeneration.HasValue && expectedConnectionGeneration != _connectionGeneration)
+                return;
             disconnectedAddress = _connectedDevice?.BluetoothAddress ?? (ulong)Volatile.Read(ref _deviceAddress);
             _connectionGeneration++;
             _sessionGeneration++;
@@ -2610,13 +2663,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             if (_audioCharacteristic != null)
             {
-                _audioCharacteristic.ValueChanged -= OnAudioValueChanged;
+                try { _audioCharacteristic.ValueChanged -= OnAudioValueChanged; } catch { }
                 _audioCharacteristic = null;
             }
 
             if (_controlCharacteristic != null)
             {
-                _controlCharacteristic.ValueChanged -= OnControlValueChanged;
+                try { _controlCharacteristic.ValueChanged -= OnControlValueChanged; } catch { }
                 _controlCharacteristic = null;
             }
 

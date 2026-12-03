@@ -215,6 +215,24 @@ public class BluetoothAutoReconnectTests
     }
 
     [Fact]
+    public async Task GattHandshakeCancellationDoesNotWaitForOldResultAndDiscardsItOnArrival()
+    {
+        var request = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var discarded = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var canceled = new CancellationTokenSource();
+        Task<object> wait = WinRtBluetoothManager.AwaitGattResultAsync(
+            request.Task, canceled.Token, value => discarded.TrySetResult(value));
+
+        canceled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.False(request.Task.IsCompleted);
+
+        var lateResult = new object();
+        request.SetResult(lateResult);
+        Assert.Same(lateResult, await discarded.Task.WaitAsync(TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
     public async Task ConnectAsync_AfterInvalidatedInFlight_WaitsAndStartsFreshAttempt()
     {
         const ulong addr = 0xC05D39F86E0C;

@@ -233,6 +233,11 @@ internal static class WindowsApplicationLauncher
         Action<string>? showFailure = null) =>
         LaunchOrActivateCustom(profile, OpenApplicationTarget, showFailure);
 
+    internal static bool IsValidPackagedApplicationId(string? appId) =>
+        !string.IsNullOrEmpty(appId) && appId.Length <= 130 &&
+        appId.Count(c => c == '!') == 1 && !appId.StartsWith('!') && !appId.EndsWith('!') &&
+        appId.All(c => char.IsAsciiLetterOrDigit(c) || c is '!' or '.' or '_' or '-');
+
     internal static bool LaunchOrActivateCustom(
         CustomApplicationProfile? profile,
         Func<string, Action<string>, bool> launch,
@@ -241,9 +246,7 @@ internal static class WindowsApplicationLauncher
         showFailure ??= reason => ActionFeedback.ReportFailure("打开自定义应用", reason);
         if (profile?.ApplicationUserModelId is { } appId)
         {
-            if (appId.Length > 130 || appId.Count(c => c == '!') != 1 ||
-                appId.StartsWith('!') || appId.EndsWith('!') ||
-                appId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '!' or '.' or '_' or '-')))
+            if (!IsValidPackagedApplicationId(appId))
             {
                 showFailure("应用标识无效，请从已安装应用列表重新选择。");
                 return false;

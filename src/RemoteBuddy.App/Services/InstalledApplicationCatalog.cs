@@ -159,6 +159,9 @@ internal static class InstalledApplicationCatalog
                 foreach (var application in document.Descendants()
                              .Where(element => element.Name.LocalName == "Application"))
                 {
+                    string? aumid = ResolvePackagedApplicationId(package.Id.FamilyName, application);
+                    if (aumid == null) continue;
+
                     string? executable = application.Attribute("Executable")?.Value;
                     // AppListEntry="none" marks helpers/services that should not appear in a launcher.
                     var visualElements = application.Descendants()
@@ -186,8 +189,6 @@ internal static class InstalledApplicationCatalog
                     }
                     catch { continue; }
 
-                    string? applicationId = application.Attribute("Id")?.Value;
-                    string? aumid = string.IsNullOrWhiteSpace(applicationId) ? null : $"{package.Id.FamilyName}!{applicationId}";
                     apps.Add(new InstalledApplication(displayName, path, "MSIX", package.Id.FamilyName, aumid));
                 }
             }
@@ -198,6 +199,15 @@ internal static class InstalledApplicationCatalog
         }
 
         foreach (var app in apps) yield return app;
+    }
+
+    internal static string? ResolvePackagedApplicationId(string packageFamilyName, XElement application)
+    {
+        string? applicationId = application.Attribute("Id")?.Value;
+        if (string.IsNullOrWhiteSpace(applicationId)) return null;
+
+        string aumid = $"{packageFamilyName}!{applicationId}";
+        return WindowsApplicationLauncher.IsValidPackagedApplicationId(aumid) ? aumid : null;
     }
 
     private static IEnumerable<InstalledApplication> ReadRegistryApplications()

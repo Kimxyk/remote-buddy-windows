@@ -8,6 +8,21 @@ namespace RemoteBuddy.Tests;
 
 public class InstalledApplicationCatalogTests
 {
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(" ", false)]
+    [InlineData("App/Entry", false)]
+    [InlineData("App!Entry", false)]
+    [InlineData("App.Entry", true)]
+    public void ManifestApplicationRequiresALaunchablePackagedIdentity(string? id, bool valid)
+    {
+        var application = new System.Xml.Linq.XElement("Application");
+        application.SetAttributeValue("Id", id);
+
+        Assert.Equal(valid ? $"Vendor.Editor_abcd123456789!{id}" : null,
+            InstalledApplicationCatalog.ResolvePackagedApplicationId("Vendor.Editor_abcd123456789", application));
+    }
+
     [Fact]
     public void GetInstalledApplications_ReturnsWellFormedEntries()
     {

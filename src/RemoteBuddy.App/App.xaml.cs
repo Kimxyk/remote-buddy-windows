@@ -176,7 +176,10 @@ public partial class App : Application
         foreach (var device in savedDevices)
         {
             _bluetoothManager.SetDeviceVoiceSettings(device);
-            _ = _bluetoothManager.ConnectAsync(device.BluetoothAddress);
+            if (!_bluetoothManager.IsDeviceReady(device.BluetoothAddress))
+            {
+                _ = _bluetoothManager.ConnectAsync(device.BluetoothAddress);
+            }
         }
 
         if (!startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding))

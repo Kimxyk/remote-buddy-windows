@@ -152,6 +152,9 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         if (DataContext is MainViewModel vm)
         {
+            vm.RequestToggleCommonPhraseOverlay += OnRequestToggleCommonPhraseOverlay;
+            vm.RequestCloseCommonPhraseOverlay += OnRequestCloseCommonPhraseOverlay;
+            vm.RequestActivateMainWindow += RestoreWindow;
             vm.RegisterRawInput(hwnd);
             vm.PropertyChanged += OnTrayStateChanged;
             vm.ActionFeedbackCenter.PresentationChanged += OnActionFeedbackPresentationChanged;
@@ -474,9 +477,6 @@ public partial class MainWindow : Window
             _settingsPage = new SettingsPage { DataContext = vm.SettingsVm };
 
             vm.PropertyChanged += OnViewModelPropertyChanged;
-            vm.RequestToggleCommonPhraseOverlay += OnRequestToggleCommonPhraseOverlay;
-            vm.RequestCloseCommonPhraseOverlay += OnRequestCloseCommonPhraseOverlay;
-            vm.RequestActivateMainWindow += RestoreWindow;
             SwitchPage(vm.ActivePageName);
             UpdateWindowActiveState();
         }

@@ -84,6 +84,35 @@ public sealed class CommonPhraseStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task LargestLegalArchive_CanBeExportedAndImportedFromFile()
+    {
+        string text = new string('中', CommonPhrase.MaximumTextLength - 2) + "𠮷";
+        var entries = Enumerable.Range(0, CommonPhraseStore.MaximumEntries).Select(index => new CommonPhrase
+        {
+            Id = $"{index:D3}" + new string('中', CommonPhrase.MaximumIdLength - 3),
+            Label = new string('&', CommonPhrase.MaximumLabelLength),
+            Text = text
+        }).ToList();
+        var archive = new CommonPhraseArchive { Entries = entries, Bindings = { ["home"] = entries[0].Id } };
+        var source = new CommonPhraseStore(Path.Combine(_tempDir, "source.json"));
+        source.ImportJson(System.Text.Json.JsonSerializer.Serialize(archive));
+        string exportedFile = Path.Combine(_tempDir, "exported.json");
+        var exporting = new CommonPhrasesViewModel(source, () => null, () => { });
+        await exporting.ExportFileAsync(exportedFile);
+
+        Assert.False(exporting.IsStatusError);
+        Assert.InRange(new FileInfo(exportedFile).Length, 4_000_001L, CommonPhraseStore.MaximumImportBytes);
+
+        var destination = new CommonPhraseStore(Path.Combine(_tempDir, "restored.json"));
+        var importing = new CommonPhrasesViewModel(destination, () => null, () => { });
+        await importing.ImportFileAsync(exportedFile);
+
+        Assert.False(importing.IsStatusError);
+        Assert.Equal(CommonPhraseStore.MaximumEntries, destination.Archive.Entries.Count);
+        Assert.Equal(text, destination.GetPhrase(RemoteButton.Home)?.Text);
+    }
+
+    [Fact]
     public void Routing_ClaimsInsertAndExitButtons_AndConsumesHeldReleases()
     {
         var routing = new CommonPhraseRouting();

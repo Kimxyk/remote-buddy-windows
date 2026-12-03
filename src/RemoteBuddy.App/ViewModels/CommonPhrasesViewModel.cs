@@ -314,7 +314,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
             });
 
             if (json == null)
-                SetStatus("无法导入。常用语备份不能超过 4 MB。", isError: true);
+                SetStatus("无法导入。常用语备份超过可导入的大小。", isError: true);
             else
                 TryImportJson(json);
         }

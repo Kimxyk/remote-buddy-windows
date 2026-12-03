@@ -15,6 +15,7 @@ public enum CommonPhraseBoundaryWhitespace
 
 public class CommonPhrase
 {
+    public const int MaximumIdLength = 128;
     public const int MaximumTextLength = 4_000;
     public const int MaximumLabelLength = 80;
 
@@ -35,6 +36,7 @@ public class CommonPhrase
         !string.IsNullOrWhiteSpace(Id) &&
         !string.IsNullOrWhiteSpace(Text) &&
         !string.IsNullOrWhiteSpace(Label) &&
+        Id.Length <= MaximumIdLength &&
         Text.Length <= MaximumTextLength &&
         Label.Length <= MaximumLabelLength;
 

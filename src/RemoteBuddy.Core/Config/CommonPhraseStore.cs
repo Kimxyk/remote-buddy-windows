@@ -9,8 +9,12 @@ namespace RemoteBuddy.Core.Config;
 
 public sealed class CommonPhraseStore
 {
-    public const int MaximumImportBytes = 4_000_000;
     public const int MaximumEntries = 500;
+    // A UTF-16 code unit can occupy six ASCII bytes after JSON escaping. Allow
+    // room for each entry's markup, plus the archive metadata and button bindings.
+    public const int MaximumImportBytes = MaximumEntries *
+        (6 * (CommonPhrase.MaximumIdLength + CommonPhrase.MaximumTextLength + CommonPhrase.MaximumLabelLength) + 128) +
+        64_000;
     public const string ExportWebsite = "https://remote.zfdang.com";
     public const string ExportGithub = "https://github.com/zfdang/remote-buddy-windows";
 

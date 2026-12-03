@@ -568,6 +568,7 @@ public class MainViewModelTests
 
             // Source-less keyboard input and a different remote cannot verify the selected device.
             vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Back, true);
+            vm.HandleRawButtonEvent(new IntPtr(123), RemoteButton.Back, true);
             vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Back, true, MainViewModel.InputSource.Etw);
 
             // Xiaomi onboarding must NOT receive G9N9N's button press

@@ -165,6 +165,11 @@ public class OnboardingConnectionTests
         Assert.Contains("已识别语音键", vm.LastPressedButtonName);
         Assert.Contains("未提供键码", vm.TruncationWarningMessage);
 
+        vm.NotifyButtonPressed(RemoteButton.Left, 0);
+        vm.NotifyButtonPressed(RemoteButton.Left, 0x5678);
+        Assert.False(vm.HasButtonTested);
+        Assert.Contains("未提供键码", vm.TruncationWarningMessage);
+
         vm.NotifyButtonPressed(RemoteButton.Left, 0x1234);
         Assert.Contains("方向左键", vm.LastPressedButtonName);
         Assert.Empty(vm.TruncationWarningMessage);

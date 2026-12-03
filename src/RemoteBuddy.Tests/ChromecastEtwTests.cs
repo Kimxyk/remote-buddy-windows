@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using Microsoft.Win32;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Bluetooth;
@@ -544,6 +545,77 @@ public class ChromecastEtwTests
     }
 
     [Fact]
+    public void BthPortRegistryHelper_TryConfigureAndIsConfigured_WorkOnWritableRegistryKey()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string subKey = $@"Software\RemoteBuddyTests\BthPort_{Guid.NewGuid():N}";
+        bool priorJustConfigured = BthPortRegistryHelper.JustConfigured;
+        BthPortRegistryHelper.ResetJustConfiguredForTest(false);
+        try
+        {
+            Assert.False(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+
+            Assert.True(BthPortRegistryHelper.TryConfigure(Registry.CurrentUser, subKey));
+            Assert.True(BthPortRegistryHelper.JustConfigured);
+            Assert.True(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+
+            using (var key = Registry.CurrentUser.OpenSubKey(subKey, writable: true))
+            {
+                Assert.NotNull(key);
+                Assert.Equal(1, key.GetValue("EtwLogSensitiveData"));
+                Assert.Equal(1024, key.GetValue("MaxEtwBytes"));
+                Assert.Equal(0, key.GetValue("EtwDropLargeEvents"));
+
+                key.SetValue("MaxEtwBytes", 2048, RegistryValueKind.DWord);
+                Assert.True(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+
+                key.SetValue("MaxEtwBytes", 512, RegistryValueKind.DWord);
+                Assert.False(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+            }
+        }
+        finally
+        {
+            BthPortRegistryHelper.ResetJustConfiguredForTest(priorJustConfigured);
+            try { Registry.CurrentUser.DeleteSubKeyTree(subKey, throwOnMissingSubKey: false); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task BluetoothAdapterHelper_Restart_ReportsRegistryPermissionFailureWhenNotConfigured()
+    {
+        var origConfigure = BluetoothAdapterHelper.ConfigureBthPortRegistryForTest;
+        var origAdmin = BluetoothAdapterHelper.IsAdministratorForTest;
+        var origIds = BluetoothAdapterHelper.GetBluetoothAdapterInstanceIdsForTest;
+        var origPnp = BluetoothAdapterHelper.RestartAdapterPnpForTest;
+
+        try
+        {
+            BluetoothAdapterHelper.GetBluetoothAdapterInstanceIdsForTest = () => [@"USB\VID_8087&PID_0029\5&1234567&0&10"];
+            BluetoothAdapterHelper.RestartAdapterPnpForTest = (_, _) => Task.FromResult(true);
+            BluetoothAdapterHelper.IsAdministratorForTest = () => false;
+            BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = () => false;
+
+            var (unconfiguredSuccess, unconfiguredMessage) = await BluetoothAdapterHelper.RestartBluetoothAdapterAsync();
+            Assert.False(unconfiguredSuccess);
+            Assert.Contains("管理员权限", unconfiguredMessage);
+            Assert.DoesNotContain("驱动脱敏设置已生效", unconfiguredMessage);
+
+            BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = () => true;
+            var (configuredSuccess, configuredMessage) = await BluetoothAdapterHelper.RestartBluetoothAdapterAsync();
+            Assert.True(configuredSuccess);
+            Assert.Contains("驱动脱敏设置已生效", configuredMessage);
+        }
+        finally
+        {
+            BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = origConfigure;
+            BluetoothAdapterHelper.IsAdministratorForTest = origAdmin;
+            BluetoothAdapterHelper.GetBluetoothAdapterInstanceIdsForTest = origIds;
+            BluetoothAdapterHelper.RestartAdapterPnpForTest = origPnp;
+        }
+    }
+
+    [Fact]
     public void ProcessPacket_HandlesTrailingPaddingInAclAndHciDisconnectWithMaskedHandle()
     {
         using var receiver = new ChromecastEtwReceiver();
@@ -848,8 +920,7 @@ public class ChromecastEtwTests
 
             string[] lines = File.ReadAllLines(AppLogger.CurrentLogFilePath);
             string unassigned = Assert.Single(lines, line => line.Contains("ETW unassigned notification"));
-            Assert.Contains("attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8", unassigned);
-            Assert.DoesNotContain("0300000000000000", unassigned);
+            Assert.Contains("attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8, report=0300000000000000", unassigned);
             string[] events = lines.Where(line => line.Contains("ETW button 0x000000001234:")).ToArray();
             Assert.Collection(events,
                 line => { Assert.Contains(": Up Down ", line); Assert.Contains("report=0300000000000000", line); },
@@ -1079,8 +1150,9 @@ public class ChromecastEtwTests
             receiver.ProcessPacket(3, CreateAclPacket(0x1B, 0x002A, oversized));
 
             string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
-            Assert.Contains("G9N9N ETW unrecognized notification [UnknownPayload]: addr=0xABCDEF123456, attr=0x002A, opcode=0x1B, len=160, hex=<omitted> (hidRange=0x001F..0x002B)", logText);
-            Assert.DoesNotContain("D0D1D2D3D4D5", logText);
+            string expectedHex = Convert.ToHexString(oversized);
+            Assert.Contains($"G9N9N ETW unrecognized notification [UnknownPayload]: addr=0xABCDEF123456, attr=0x002A, opcode=0x1B, len=160, hex={expectedHex} (hidRange=0x001F..0x002B)", logText);
+            Assert.DoesNotContain("<omitted>", logText);
         }
         finally
         {
@@ -1358,7 +1430,7 @@ public class ChromecastEtwTests
     }
 
     [Fact]
-    public void ProbeAndUnassignedDiagnostics_LogProbeMetadataAndRedactUnboundNotificationBytes()
+    public void ProbeAndUnassignedDiagnostics_LogProbeMetadataAndFullPayloads()
     {
         string tempLogDir = Path.Combine(Path.GetTempPath(), "RB_UnassignedDiag_" + Guid.NewGuid().ToString("N"));
         AppLogger.ResetForTesting();
@@ -1382,10 +1454,8 @@ public class ChromecastEtwTests
             string logText = File.ReadAllText(AppLogger.CurrentLogFilePath);
             Assert.Contains("ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x4754514C9587, acl=0x0E01, opcode=0x0B, len=4, hex=0B02D118", logText);
             Assert.Contains("ETW probe saw incoming ATT response without outgoing ACL: addr=0x4754514C9587, acl=0x0E01, opcode=0x01, len=5, hex=010601000A", logText);
-            Assert.Contains("ETW unassigned notification overlaps G9N9N HID attributes: acl=0x0E03, attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8", logText);
-            Assert.Contains("ETW unassigned notification overlaps Xiaomi HID attributes: acl=0x0E04, attr=0x0064, opcode=0x1B, capturedLen=8, expectedLen=8", logText);
-            Assert.DoesNotContain("0400000000000000", logText);
-            Assert.DoesNotContain("0000F10000000000", logText);
+            Assert.Contains("ETW unassigned notification overlaps G9N9N HID attributes: acl=0x0E03, attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8, report=0400000000000000", logText);
+            Assert.Contains("ETW unassigned notification overlaps Xiaomi HID attributes: acl=0x0E04, attr=0x0064, opcode=0x1B, capturedLen=8, expectedLen=8, report=0000F10000000000", logText);
         }
         finally
         {

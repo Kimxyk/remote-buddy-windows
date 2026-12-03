@@ -47,7 +47,6 @@ public sealed class ChromecastEtwReceiver : IDisposable
     private const ushort G9N9NShortReportAttribute = 0x0046;
     private const ushort XiaomiKeyboardAttribute = 0x0064;
     private const int MaxDiagnosticEntriesPerConnection = 32;
-    private const int MaxDiagnosticHexBytes = 16;
     private const int MaxUnassignedNotificationShapes = 8;
     public static readonly ushort[] G9N9NVerifiedAttributes = [G9N9NInputAttribute];
     public static readonly ushort[] XiaomiVerifiedAttributes = [0x002B, 0x0056, 0x0058, 0x0059, 0x005B, 0x005E];
@@ -270,8 +269,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
             SetSources(sources);
 
             // Ensure BthPort registry parameters are configured
-            bool registryConfigured = BthPortRegistryHelper.IsConfigured();
-            AppLogger.Info($"BthPort ETW registry check (read-only): configured={registryConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
+            bool registryConfigured = BthPortRegistryHelper.TryConfigure();
+            AppLogger.Info($"BthPort ETW registry check: configured={registryConfigured}, writtenInThisProcess={BthPortRegistryHelper.JustConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
 
             // A trace can outlive its process. Reuse the name so the next instance can reclaim it.
             using var process = Process.GetCurrentProcess();
@@ -707,7 +706,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                     if (!activeProbeSource.CandidateProbeHandle.HasValue)
                     {
                         activeProbeSource.CandidateProbeHandle = connection;
-                        diagnosticLog = $"ETW probe saw incoming ATT response without outgoing ACL: addr=0x{activeProbeSource.Source.Address:X12}, acl=0x{connection:X4}, opcode=0x{att[0]:X2}, len={att.Length}, hex={FormatBoundedHex(att)}";
+                        diagnosticLog = $"ETW probe saw incoming ATT response without outgoing ACL: addr=0x{activeProbeSource.Source.Address:X12}, acl=0x{connection:X4}, opcode=0x{att[0]:X2}, len={att.Length}, hex={FormatHex(att)}";
                     }
                     else if (activeProbeSource.CandidateProbeHandle != connection)
                     {
@@ -731,7 +730,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                          !_loggedProbeStages.Contains($"ProbeIncomingOpcode.{att[0]:X2}") &&
                          _loggedProbeStages.Add($"ProbeIncomingOpcode.{att[0]:X2}"))
                 {
-                    diagnosticLog = $"ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x{activeProbeSource.Source.Address:X12}, acl=0x{connection:X4}, opcode=0x{att[0]:X2}, len={att.Length}, hex={FormatBoundedHex(att)}";
+                    diagnosticLog = $"ETW probe saw non-matching incoming ATT opcode without outgoing ACL: addr=0x{activeProbeSource.Source.Address:X12}, acl=0x{connection:X4}, opcode=0x{att[0]:X2}, len={att.Length}, hex={FormatHex(att)}";
                 }
             }
 
@@ -854,7 +853,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                         edge2Down = false;
                         buttonReportDetails =
                             $" protocol={uniqueCandidate.Source.Protocol} acl=0x{connection:X4} attr=0x{noteAttr:X4} opcode=0x{att[0]:X2} len={noteReport.Length}";
-                        if (uniqueCandidate.Source.Protocol == EtwProtocolKind.GoogleG9N9N && noteReport.Length <= MaxDiagnosticHexBytes)
+                        if (uniqueCandidate.Source.Protocol == EtwProtocolKind.GoogleG9N9N)
                         {
                             buttonReportDetails += $" format={tap.Format} report={FormatHex(noteReport)}";
                         }
@@ -876,7 +875,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                     _loggedUnassignedNotifications.Add((connection, attribute, capturedLength, expectedPayloadLength)))
                 {
                     string modelLabel = matchesG9 ? "G9N9N" : "Xiaomi";
-                    diagnosticLog ??= $"ETW unassigned notification overlaps {modelLabel} HID attributes: acl=0x{connection:X4}, attr=0x{attribute:X4}, opcode=0x{att[0]:X2}, capturedLen={capturedLength}, expectedLen={expectedPayloadLength}";
+                    diagnosticLog ??= $"ETW unassigned notification overlaps {modelLabel} HID attributes: acl=0x{connection:X4}, attr=0x{attribute:X4}, opcode=0x{att[0]:X2}, capturedLen={capturedLength}, expectedLen={expectedPayloadLength}, report={FormatHex(att[3..])}";
                 }
             }
             foreach (var source in new[] { pendingSource, boundSource })
@@ -969,7 +968,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
                         var report = att[3..];
                         buttonReportDetails =
                             $" protocol={source.Source.Protocol} acl=0x{connection:X4} attr=0x{reportAttribute:X4} opcode=0x{att[0]:X2} len={report.Length}";
-                        if (source.Source.Protocol == EtwProtocolKind.GoogleG9N9N && report.Length <= MaxDiagnosticHexBytes)
+                        if (source.Source.Protocol == EtwProtocolKind.GoogleG9N9N)
                             buttonReportDetails += $" format={format} report={FormatHex(report)}";
                     }
                 }
@@ -1199,8 +1198,7 @@ public sealed class ChromecastEtwReceiver : IDisposable
     {
         if (source.DiagnosticCapLogged) return null;
 
-        // Never log raw bytes for oversized notifications (e.g. 160-byte ADPCM audio frames).
-        string hex = report.Length > MaxDiagnosticHexBytes ? "<omitted>" : FormatHex(report);
+        string hex = FormatHex(report);
         string key = $"{reason}:{attribute:X4}:{report.Length}:{hex}";
         if (!source.LoggedDiagnostics.Add(key)) return null;
 
@@ -1218,9 +1216,6 @@ public sealed class ChromecastEtwReceiver : IDisposable
 
     private static string FormatHex(ReadOnlySpan<byte> data) =>
         data.IsEmpty ? "-" : Convert.ToHexString(data);
-
-    private static string FormatBoundedHex(ReadOnlySpan<byte> data) =>
-        data.Length > MaxDiagnosticHexBytes ? "<omitted>" : FormatHex(data);
 
     private static AttPacketRejection ReadAttPacket(ReadOnlySpan<byte> packet, out ushort connection, out ReadOnlySpan<byte> att, out bool incomplete, out int expectedPayloadLength)
     {

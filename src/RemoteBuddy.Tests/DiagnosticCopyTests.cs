@@ -80,29 +80,29 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Theory]
-    [InlineData(@"App launch path='D:\Private Folder\Editor.exe', status=OK", "Private Folder")]
-    [InlineData(@"Worker failed at \\host\share\private.json", "private.json")]
-    [InlineData(@"HID\VID_18D1&PID_9450\AABBCCDDEEFF", "VID_18D1")]
-    [InlineData("device=0xAABBCCDDEEFF (AA:BB:CC:DD:EE:FF)", "AA")]
-    [InlineData("container=48727992-a52f-49fe-9b53-1ddc6197df2e", "48727992")]
-    [InlineData("Args: [--chromecast-worker random-pipe 100 eyJ0ZXN0IjoxfQ==]", "random-pipe")]
-    public void ExportedLogLine_RedactsLocalIdentifiers(string line, string sensitiveValue)
+    [InlineData(@"App launch path='D:\Private Folder\Editor.exe', status=OK")]
+    [InlineData(@"Worker failed at \\host\share\private.json")]
+    [InlineData(@"HID\VID_18D1&PID_9450\AABBCCDDEEFF")]
+    [InlineData("device=0xAABBCCDDEEFF (AA:BB:CC:DD:EE:FF)")]
+    [InlineData("container=48727992-a52f-49fe-9b53-1ddc6197df2e")]
+    [InlineData("Args: [--chromecast-worker random-pipe 100 eyJ0ZXN0IjoxfQ==]")]
+    [InlineData("G9N9N ETW unrecognized notification: addr=0xAABBCCDDEEFF, len=4, hex=DEADBEEF")]
+    public void ExportedLogLine_PreservesOriginalLineVerbatim(string line)
     {
         var snapshot = new WindowsDiagnosticSnapshot(
             "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
-        Assert.DoesNotContain(sensitiveValue, snapshot.BuildClipboardText([line]));
+        Assert.Contains(line, snapshot.BuildClipboardText([line]));
     }
 
     [Fact]
-    public void ExportedSummary_OnlyIncludesTheLogFileName()
+    public void ExportedSummary_IncludesFullLogPath()
     {
         var snapshot = new WindowsDiagnosticSnapshot(
             "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true,
             @"D:\Private Logs\RemoteBuddy\app.log", null);
 
         string summary = snapshot.BuildSummary();
-        Assert.Contains("Log File: app.log", summary);
-        Assert.DoesNotContain("Private Logs", summary);
+        Assert.Contains(@"Log File: D:\Private Logs\RemoteBuddy\app.log", summary);
     }
 
     [Fact]

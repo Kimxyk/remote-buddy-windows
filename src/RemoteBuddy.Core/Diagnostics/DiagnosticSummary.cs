@@ -3,13 +3,13 @@
 
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace RemoteBuddy.Core.Diagnostics;
 
 /// <summary>
-/// Captures a redacted Windows runtime environment and diagnostic summary for troubleshooting
-/// and clipboard export, matching the macOS diagnostic export format.
+/// Captures the Windows runtime environment and diagnostic summary for troubleshooting
+/// and clipboard export, matching the macOS diagnostic export format. Recent log lines are
+/// copied verbatim so protocol payloads, handles and identifiers remain available for analysis.
 /// </summary>
 public sealed record WindowsDiagnosticSnapshot(
     string AppVersion,
@@ -38,7 +38,7 @@ public sealed record WindowsDiagnosticSnapshot(
 
     public string BuildSummary()
     {
-        string logFile = string.IsNullOrEmpty(RuntimeLogPath) ? "-" : Path.GetFileName(RuntimeLogPath.Replace('\\', '/'));
+        string logFile = string.IsNullOrEmpty(RuntimeLogPath) ? "-" : RuntimeLogPath;
         string[] lines =
         [
             "### Remote Buddy 运行环境与诊断信息 / Runtime Diagnostics",
@@ -83,7 +83,7 @@ public sealed record WindowsDiagnosticSnapshot(
         sb.AppendLine("~~~text");
         foreach (string line in lines)
         {
-            sb.AppendLine(RedactLogLine(line));
+            sb.AppendLine(line);
         }
         sb.Append("~~~");
         return sb.ToString();
@@ -94,24 +94,6 @@ public sealed record WindowsDiagnosticSnapshot(
         $"admin={IsAdministrator} remote_connected={RemoteConnected} " +
         $"remote_count={ConnectedRemoteCount} remote_model={RemoteModel} " +
         $"driver={VirtualMicrophoneStatus} etw={EtwCaptureStatus}";
-
-    private static readonly Regex WorkerArguments = new(
-        @"\bargs\s*[:=].*|--chromecast-worker\b.*|\bRemoteBuddy_ChromecastEtw_\w+", RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);
-    private static readonly Regex LocalPath = new(
-        @"(?:\b[a-z]:[\\/]|\\\\|(?<![\w:/])//[^/\s]|\b(?:HID|BTHLEDEVICE|BTHENUM|USB|SWD)\\).*",
-        RegexOptions.IgnoreCase);
-    private static readonly Regex DeviceIdentifier = new(
-        @"(?<![0-9a-f])(?:0x)?(?:[0-9a-f]{12}|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![0-9a-f])",
-        RegexOptions.IgnoreCase);
-
-    private static string RedactLogLine(string line)
-    {
-        line = WorkerArguments.Replace(line, "[arguments removed]");
-        // Paths can contain spaces and punctuation. Remove the remainder of the line
-        // rather than guessing where an unquoted path or device instance ID ends.
-        line = LocalPath.Replace(line, "[local path removed]");
-        return DeviceIdentifier.Replace(line, "[device ID removed]");
-    }
 
     internal static string FormatByteSize(long? bytes)
     {

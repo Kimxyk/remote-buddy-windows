@@ -17,13 +17,16 @@ public static class BthPortRegistryHelper
     private const string MaxEtwBytes = "MaxEtwBytes";
     private const string EtwDropLargeEvents = "EtwDropLargeEvents";
 
-    public static bool JustConfigured { get; private set; }
+    private static volatile bool _justConfigured;
+    public static bool JustConfigured => _justConfigured;
 
-    public static bool IsConfigured()
+    public static bool IsConfigured() => IsConfigured(Registry.LocalMachine, BthPortParametersKey);
+
+    internal static bool IsConfigured(RegistryKey baseKey, string subKeyPath)
     {
         try
         {
-            using var key = Registry.LocalMachine.OpenSubKey(BthPortParametersKey, false);
+            using var key = baseKey.OpenSubKey(subKeyPath, false);
             if (key == null) return false;
 
             object? sensitive = key.GetValue(EtwLogSensitiveData);
@@ -43,20 +46,22 @@ public static class BthPortRegistryHelper
         }
     }
 
-    public static bool TryConfigure()
+    public static bool TryConfigure() => TryConfigure(Registry.LocalMachine, BthPortParametersKey);
+
+    internal static bool TryConfigure(RegistryKey baseKey, string subKeyPath)
     {
-        if (IsConfigured()) return true;
+        if (IsConfigured(baseKey, subKeyPath)) return true;
 
         try
         {
-            using var key = Registry.LocalMachine.CreateSubKey(BthPortParametersKey, RegistryKeyPermissionCheck.ReadWriteSubTree);
+            using var key = baseKey.CreateSubKey(subKeyPath, RegistryKeyPermissionCheck.ReadWriteSubTree);
             if (key == null) return false;
 
             key.SetValue(EtwLogSensitiveData, 1, RegistryValueKind.DWord);
             key.SetValue(MaxEtwBytes, 1024, RegistryValueKind.DWord);
             key.SetValue(EtwDropLargeEvents, 0, RegistryValueKind.DWord);
             key.Flush();
-            JustConfigured = true;
+            _justConfigured = true;
 
             AppLogger.Info("Successfully configured BthPort ETW registry parameters. Note: BthPort.sys driver applies sensitive logging upon Bluetooth adapter cycle or reboot.", "BthPortRegistryHelper");
             return true;
@@ -72,4 +77,6 @@ public static class BthPortRegistryHelper
             return false;
         }
     }
+
+    internal static void ResetJustConfiguredForTest(bool value = false) => _justConfigured = value;
 }

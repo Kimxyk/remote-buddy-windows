@@ -10,13 +10,17 @@ using RemoteBuddy.Platform.Windows.Input;
 namespace RemoteBuddy.Platform.Windows.Bluetooth;
 
 /// <summary>
-/// Helper to detect, verify permissions, and restart the Windows Bluetooth hardware adapter (PnP device).
-/// Restarting the adapter reloads the kernel driver's existing settings.
-/// Bluetooth capture configuration is inspected separately through a read-only check.
+/// Helper to detect, verify permissions, configure BthPort ETW registry parameters,
+/// and restart the Windows Bluetooth hardware adapter (PnP device).
+/// Restarting the adapter reloads the kernel driver's settings.
 /// </summary>
 public static class BluetoothAdapterHelper
 {
     public static Func<Task<(bool Success, string Message)>>? CustomRestartHandler { get; set; }
+    internal static Func<bool> ConfigureBthPortRegistryForTest { get; set; } = BthPortRegistryHelper.TryConfigure;
+    internal static Func<bool> IsAdministratorForTest { get; set; } = IsAdministrator;
+    internal static Func<List<string>> GetBluetoothAdapterInstanceIdsForTest { get; set; } = GetBluetoothAdapterInstanceIds;
+    internal static Func<string, bool, Task<bool>> RestartAdapterPnpForTest { get; set; } = TryRestartAdapterPnpAsync;
 
     public static bool IsAdministrator()
     {
@@ -172,16 +176,16 @@ public static class BluetoothAdapterHelper
         }
 
         // Ensure BthPort registry parameters are configured first
-        BthPortRegistryHelper.TryConfigure();
+        bool registryConfigured = ConfigureBthPortRegistryForTest();
 
-        var adapterIds = GetBluetoothAdapterInstanceIds();
+        var adapterIds = GetBluetoothAdapterInstanceIdsForTest();
         if (adapterIds.Count == 0)
         {
             return (false, "未检测到可重启的蓝牙硬件适配器。");
         }
 
-        bool isAdmin = IsAdministrator();
-        AppLogger.Info($"RestartBluetoothAdapterAsync: Found {adapterIds.Count} adapter(s). IsAdmin={isAdmin}", "BluetoothAdapterHelper");
+        bool isAdmin = IsAdministratorForTest();
+        AppLogger.Info($"RestartBluetoothAdapterAsync: Found {adapterIds.Count} adapter(s). IsAdmin={isAdmin}, RegistryConfigured={registryConfigured}", "BluetoothAdapterHelper");
 
         bool anySuccess = false;
         foreach (var id in adapterIds)
@@ -189,7 +193,7 @@ public static class BluetoothAdapterHelper
             try
             {
                 AppLogger.Info($"Attempting to restart Bluetooth adapter device: {id}", "BluetoothAdapterHelper");
-                bool ok = await TryRestartAdapterPnpAsync(id, isAdmin);
+                bool ok = await RestartAdapterPnpForTest(id, isAdmin);
                 if (ok)
                 {
                     anySuccess = true;
@@ -204,7 +208,9 @@ public static class BluetoothAdapterHelper
 
         if (anySuccess)
         {
-            return (true, "蓝牙适配器已重启！驱动脱敏设置已生效，请重新按下遥控器按键测试。");
+            return registryConfigured
+                ? (true, "蓝牙适配器已重启！驱动脱敏设置已生效，请重新按下遥控器按键测试。")
+                : (false, "蓝牙适配器已重启，但当前进程无管理员权限写入 BthPort 注册表设置。请以管理员身份运行 Remote Buddy 后重试。");
         }
         else
         {

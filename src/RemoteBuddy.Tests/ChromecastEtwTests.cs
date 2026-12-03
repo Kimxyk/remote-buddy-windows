@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using Microsoft.Win32;
 using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Bluetooth;
@@ -540,6 +541,77 @@ public class ChromecastEtwTests
         finally
         {
             BluetoothAdapterHelper.CustomRestartHandler = null;
+        }
+    }
+
+    [Fact]
+    public void BthPortRegistryHelper_TryConfigureAndIsConfigured_WorkOnWritableRegistryKey()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string subKey = $@"Software\RemoteBuddyTests\BthPort_{Guid.NewGuid():N}";
+        bool priorJustConfigured = BthPortRegistryHelper.JustConfigured;
+        BthPortRegistryHelper.ResetJustConfiguredForTest(false);
+        try
+        {
+            Assert.False(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+
+            Assert.True(BthPortRegistryHelper.TryConfigure(Registry.CurrentUser, subKey));
+            Assert.True(BthPortRegistryHelper.JustConfigured);
+            Assert.True(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+
+            using (var key = Registry.CurrentUser.OpenSubKey(subKey, writable: true))
+            {
+                Assert.NotNull(key);
+                Assert.Equal(1, key.GetValue("EtwLogSensitiveData"));
+                Assert.Equal(1024, key.GetValue("MaxEtwBytes"));
+                Assert.Equal(0, key.GetValue("EtwDropLargeEvents"));
+
+                key.SetValue("MaxEtwBytes", 2048, RegistryValueKind.DWord);
+                Assert.True(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+
+                key.SetValue("MaxEtwBytes", 512, RegistryValueKind.DWord);
+                Assert.False(BthPortRegistryHelper.IsConfigured(Registry.CurrentUser, subKey));
+            }
+        }
+        finally
+        {
+            BthPortRegistryHelper.ResetJustConfiguredForTest(priorJustConfigured);
+            try { Registry.CurrentUser.DeleteSubKeyTree(subKey, throwOnMissingSubKey: false); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task BluetoothAdapterHelper_Restart_ReportsRegistryPermissionFailureWhenNotConfigured()
+    {
+        var origConfigure = BluetoothAdapterHelper.ConfigureBthPortRegistryForTest;
+        var origAdmin = BluetoothAdapterHelper.IsAdministratorForTest;
+        var origIds = BluetoothAdapterHelper.GetBluetoothAdapterInstanceIdsForTest;
+        var origPnp = BluetoothAdapterHelper.RestartAdapterPnpForTest;
+
+        try
+        {
+            BluetoothAdapterHelper.GetBluetoothAdapterInstanceIdsForTest = () => [@"USB\VID_8087&PID_0029\5&1234567&0&10"];
+            BluetoothAdapterHelper.RestartAdapterPnpForTest = (_, _) => Task.FromResult(true);
+            BluetoothAdapterHelper.IsAdministratorForTest = () => false;
+            BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = () => false;
+
+            var (unconfiguredSuccess, unconfiguredMessage) = await BluetoothAdapterHelper.RestartBluetoothAdapterAsync();
+            Assert.False(unconfiguredSuccess);
+            Assert.Contains("管理员权限", unconfiguredMessage);
+            Assert.DoesNotContain("驱动脱敏设置已生效", unconfiguredMessage);
+
+            BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = () => true;
+            var (configuredSuccess, configuredMessage) = await BluetoothAdapterHelper.RestartBluetoothAdapterAsync();
+            Assert.True(configuredSuccess);
+            Assert.Contains("驱动脱敏设置已生效", configuredMessage);
+        }
+        finally
+        {
+            BluetoothAdapterHelper.ConfigureBthPortRegistryForTest = origConfigure;
+            BluetoothAdapterHelper.IsAdministratorForTest = origAdmin;
+            BluetoothAdapterHelper.GetBluetoothAdapterInstanceIdsForTest = origIds;
+            BluetoothAdapterHelper.RestartAdapterPnpForTest = origPnp;
         }
     }
 

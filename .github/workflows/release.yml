@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-release-${{ github.ref }}
+  group: windows-release-${{ github.event_name }}-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 jobs:

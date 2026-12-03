@@ -774,14 +774,17 @@ public partial class MappingViewModel : ObservableObject
     {
         if (IsNativeKeyboardLocked || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
         string normalizedPath = executablePath.Trim();
-        var existing = _config.Current.CustomApplications.FirstOrDefault(a => applicationUserModelId != null
-            ? string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase)
-            : a.ApplicationUserModelId == null &&
-              string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
+        var applications = _config.Current.CustomApplications;
+        var existing = applicationUserModelId == null ? null : applications.FirstOrDefault(a =>
+            string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase));
+        existing ??= applications.FirstOrDefault(a => a.ApplicationUserModelId == null &&
+            string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
 
         string profileId;
         if (existing != null)
         {
+            if (existing.ApplicationUserModelId == null && applicationUserModelId != null)
+                _config.Update(_ => existing.ApplicationUserModelId = applicationUserModelId);
             profileId = existing.Id;
         }
         else

@@ -280,8 +280,10 @@ public class MappingDeviceTests
         }
     }
 
-    [Fact]
-    public void CustomApplicationSelectionPersistsStablePackagedIdentity()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CustomApplicationSelectionPersistsStablePackagedIdentity(bool existingPathOnlyProfile)
     {
         string path = Path.Combine(Path.GetTempPath(), $"rb-packaged-app-{Guid.NewGuid():N}.json");
         try
@@ -294,12 +296,15 @@ public class MappingDeviceTests
             var vm = new MappingViewModel(config);
             vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
             const string id = "Vendor.Editor_abcd123456789!Editor";
-            vm.SelectedCustomApplicationCandidate = new InstalledApplication("Example Editor",
-                @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe",
+            const string executable = @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe";
+            if (existingPathOnlyProfile) vm.AddCustomApplication(executable, catalogName: "Example Editor");
+            var original = config.Current.CustomApplications.SingleOrDefault();
+            vm.SelectedCustomApplicationCandidate = new InstalledApplication("Example Editor", executable,
                 "MSIX", "Vendor.Editor_abcd123456789", id);
             vm.AddSelectedCustomApplicationCommand.Execute(null);
 
             var first = Assert.Single(config.Current.CustomApplications);
+            if (original != null) Assert.Same(original, first);
             Assert.Equal(id, first.ApplicationUserModelId);
             Assert.Equal("Example Editor", first.DisplayName);
             Assert.Equal(id, Assert.Single(new ConfigService(path).Current.CustomApplications).ApplicationUserModelId);

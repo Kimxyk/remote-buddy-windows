@@ -150,26 +150,28 @@ jobs:
             exit 1
           }
 
+          find_release() {
+            # The release-by-tag endpoint is documented for published releases.
+            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
+              jq -c --arg tag "$RELEASE_TAG" '
+                [ .[][] | select(.tag_name == $tag) ] |
+                if length > 1 then error("multiple releases for tag " + $tag) else .[0] end'
+          }
+
           files=(release/*)
-          if release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG"); then
-            echo "Verifying existing release $RELEASE_TAG."
-          else
-            # The CLI uploads all assets before publishing the draft.
+          release=$(find_release)
+          if [[ "$release" == null ]]; then
             gh release create "$RELEASE_TAG" "${files[@]}" \
+              --draft \
               --verify-tag \
               --title "Remote Buddy (Windows) $RELEASE_TAG" \
               --generate-notes \
               --notes "Remote Buddy for Windows automated release $RELEASE_TAG."
-            release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")
+            release=$(find_release)
+          else
+            echo "Verifying existing release $RELEASE_TAG."
           fi
-
-          if [[ $(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha) != "$RELEASE_COMMIT" ]]; then
-            echo "::error::Tag $RELEASE_TAG changed during publication."
-            exit 1
-          fi
-          if ! jq -e '.immutable == true' <<< "$release" >/dev/null; then
-            echo "::warning::GitHub immutable releases are disabled for $RELEASE_TAG. Enable release immutability in repository settings for future releases."
-          fi
+          release_id=$(jq -er '.id | numbers' <<< "$release")
 
           if [[ $(jq '.assets | length' <<< "$release") != "${#files[@]}" ]]; then
             echo "::error::Release $RELEASE_TAG has a different set of assets."
@@ -178,12 +180,28 @@ jobs:
           for file in "${files[@]}"; do
             name=$(basename "$file")
             read -r digest _ < <(sha256sum "$file")
-            published_digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' <<< "$release")
-            if [[ "$published_digest" != "sha256:$digest" ]]; then
+            remote_digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' <<< "$release")
+            if [[ "$remote_digest" != "sha256:$digest" ]]; then
               echo "::error::Release $RELEASE_TAG has different or unverifiable bytes for $name."
               exit 1
             fi
           done
+
+          if [[ $(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha) != "$RELEASE_COMMIT" ]]; then
+            echo "::error::Tag $RELEASE_TAG changed during verification."
+            exit 1
+          fi
+
+          if jq -e '.draft == true' <<< "$release" >/dev/null; then
+            release=$(gh api --method PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false)
+          fi
+          if ! jq -e '.draft == false' <<< "$release" >/dev/null; then
+            echo "::error::Release $RELEASE_TAG is still a draft."
+            exit 1
+          fi
+          if ! jq -e '.immutable == true' <<< "$release" >/dev/null; then
+            echo "::warning::GitHub immutable releases are disabled for $RELEASE_TAG. Enable release immutability in repository settings for future releases."
+          fi
 
       - name: Notify the website after publication
         shell: bash

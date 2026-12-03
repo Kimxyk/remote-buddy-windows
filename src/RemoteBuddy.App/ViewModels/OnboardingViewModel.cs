@@ -50,13 +50,13 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public const string WeChatVoiceSetup = "在微信输入法的「语音输入」设置中，开启「快捷键全局生效」和「按住说话」。在 Remote Buddy 中也选择「按住说话」，并使用相同的快捷键。";
 
-    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会准备已签名的 USB/IP 虚拟键盘驱动。";
+    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。选择「按住说话」。以管理员身份运行 Remote Buddy，在转写验收中准备 USB/IP 虚拟键盘。";
 
-    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」，并使用与 Remote Buddy 一致的快捷键。麦克风可在「音频设置 → 麦克风」中调整。以管理员身份运行 Remote Buddy，并选择「按住说话」。首次使用时会通过已签名的 USB/IP 虚拟键盘发送快捷键。";
+    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」，并使用与 Remote Buddy 一致的快捷键。麦克风可在「音频设置 → 麦克风」中调整。选择「按住说话」，并用遥控器完成转写验收。";
 
     public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「单击切换」。";
 
-    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win）。以管理员身份运行 Remote Buddy，并选择「按住说话」。";
+    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win），并选择「按住说话」。";
 
     private const string WizardMicrophoneSetup = "如果工具支持「自动检测」，平时可用键盘热键配合电脑或耳机麦克风听写。用遥控器时，确认自动模式能收到遥控器语音。也可手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。";
 
@@ -266,6 +266,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowShortcutEditor))]
     [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
     [NotifyPropertyChangedFor(nameof(CanConfirmExternalTranscription))]
+    [NotifyPropertyChangedFor(nameof(UsesUsbKeyboard))]
     private TargetInputTool _selectedTool;
 
     public string InputToolSetupInstructions
@@ -413,11 +414,12 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public bool CanConfirmExternalTranscription => SelectedTool == TargetInputTool.Custom;
     public bool CanSkipSetup => Mode == WizardMode.Full && !_config.Current.HasCompletedOnboarding;
-    public string VoiceVerificationReadiness => !BluetoothAdapterHelper.IsAdministrator()
-        ? "USB/IP 语音快捷键需要管理员权限。请从「权限与驱动」以管理员身份重启。"
-        : CableOutputStatus != CableOutputReadiness.Active || DriverStatus != DriverReadinessStatus.Ready
-            ? DriverStatusMessage
-            : string.Empty;
+    public bool UsesUsbKeyboard => InputToolConfig.UsesUsbIp(SelectedTool);
+    public string VoiceVerificationReadiness => CableOutputStatus != CableOutputReadiness.Active ||
+        DriverStatus != DriverReadinessStatus.Ready ? DriverStatusMessage : string.Empty;
+
+    [ObservableProperty]
+    private UsbKeyboardDriverViewModel? _usbKeyboardDriver;
 
     [ObservableProperty]
     private bool _confirmExternalTranscription;
@@ -452,7 +454,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         else
         {
             _lastShortcutDispatchError = string.IsNullOrWhiteSpace(failureReason)
-                ? "语音快捷键发送失败，请检查管理员权限与 USB/IP 虚拟键盘驱动状态后重试。"
+                ? "语音快捷键发送失败，请核对快捷键和语音工具状态。"
                 : failureReason;
             ValidationError = _lastShortcutDispatchError;
         }

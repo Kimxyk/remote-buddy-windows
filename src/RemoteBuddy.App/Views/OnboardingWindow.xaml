@@ -226,6 +226,20 @@
             <!-- Step 7: Live Transcription Verification -->
             <StackPanel x:Name="Step7Panel" Visibility="Collapsed">
                 <TextBlock Text="真实输入法转写验收" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                <StackPanel Margin="0,0,0,12"
+                            Visibility="{Binding UsesUsbKeyboard, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <TextBlock Text="准备虚拟键盘可能安装或更新 Windows USB/IP 内核驱动。"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding UsbKeyboardDriver.StatusMessage}" Margin="0,5"
+                               Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                    <WrapPanel>
+                        <Button Content="以管理员身份重启" Margin="0,0,8,0"
+                                Command="{Binding UsbKeyboardDriver.RestartAsAdministratorCommand}"
+                                Visibility="{Binding UsbKeyboardDriver.NeedsElevation, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                        <Button Content="准备并启用虚拟键盘" Margin="0,0,8,0" Command="{Binding UsbKeyboardDriver.PrepareCommand}"/>
+                        <Button Content="停用虚拟键盘" Command="{Binding UsbKeyboardDriver.DisableCommand}"/>
+                    </WrapPanel>
+                </StackPanel>
                 <TextBlock Text="{Binding TranscriptionInstructions}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,0,0,14"/>
                 <TextBox Text="{Binding TranscriptionTestText, UpdateSourceTrigger=PropertyChanged}" IsKeyboardFocusWithinChanged="OnTranscriptionFocusChanged" Height="70" Background="{DynamicResource Palette_111}" Foreground="{DynamicResource Palette_FFF}" FontSize="14" Padding="10" TextWrapping="Wrap" Margin="0,0,0,14"/>
                 <CheckBox Content="第三方工具在自己的窗口显示结果" IsChecked="{Binding ConfirmExternalTranscription}"

@@ -18,13 +18,12 @@ public class MainViewModelTests
         public List<string> DownCalls { get; } = [];
         public List<string> ClickCalls { get; } = [];
         public int ReleaseCalls { get; private set; }
+        public bool IsReady { get; set; } = true;
         public bool NextResult { get; set; } = true;
-        public Action<string>? OnSendDown { get; set; }
 
         public bool SendDown(string shortcut)
         {
             DownCalls.Add(shortcut);
-            OnSendDown?.Invoke(shortcut);
             return NextResult;
         }
 
@@ -171,17 +170,16 @@ public class MainViewModelTests
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
         var sent = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var keyboard = new FakeUsbKeyboardSender { OnSendDown = shortcut => sent.TrySetResult(shortcut) };
         using var vm = new MainViewModel(config, bluetooth)
         {
             AppComposerFocusForTest = focus,
-            UsbKeyboardForTest = keyboard,
-            IsAdministratorForTest = () => true
+            SendVoiceShortcutDownForTest = shortcut => sent.TrySetResult(shortcut),
+            SendVoiceShortcutUpForTest = _ => true
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
         Assert.True(focus.Token.CanBeCanceled);
-        Assert.Empty(keyboard.DownCalls);
+        Assert.False(sent.Task.IsCompleted);
         focus.Completion.SetResult((AppFocusResult)result);
         Assert.Equal(InputToolConfig.DefaultWeChatShortcut, await sent.Task.WaitAsync(TimeSpan.FromSeconds(2)));
         bluetooth.RaiseVoiceSessionEnded(1);
@@ -195,18 +193,17 @@ public class MainViewModelTests
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus { Foreground = false };
         focus.Completion.SetResult(AppFocusResult.ComposerFocused);
-        var keyboard = new FakeUsbKeyboardSender();
+        var sent = new List<string>();
         using var vm = new MainViewModel(config, bluetooth)
         {
             AppComposerFocusForTest = focus,
-            UsbKeyboardForTest = keyboard,
-            IsAdministratorForTest = () => true
+            SendVoiceShortcutDownForTest = shortcut => { sent.Add(shortcut); return true; },
+            SendVoiceShortcutUpForTest = shortcut => { sent.Add(shortcut); return true; }
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
         bluetooth.RaiseVoiceSessionEnded(1);
-        Assert.Empty(keyboard.DownCalls);
-        Assert.Equal(0, keyboard.ReleaseCalls);
+        Assert.Empty(sent);
     }
 
     [Fact]
@@ -216,20 +213,19 @@ public class MainViewModelTests
         config.Current.AppIntegrations["chatgpt"] = true;
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
-        var keyboard = new FakeUsbKeyboardSender();
+        var sent = new List<string>();
         using var vm = new MainViewModel(config, bluetooth)
         {
             AppComposerFocusForTest = focus,
-            UsbKeyboardForTest = keyboard,
-            IsAdministratorForTest = () => true
+            SendVoiceShortcutDownForTest = shortcut => { sent.Add(shortcut); return true; },
+            SendVoiceShortcutUpForTest = shortcut => { sent.Add(shortcut); return true; }
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
         bluetooth.RaiseVoiceSessionEnded(1);
         Assert.True(focus.Token.IsCancellationRequested);
         focus.Completion.SetResult(AppFocusResult.ComposerFocused);
-        Assert.Empty(keyboard.DownCalls);
-        Assert.Equal(0, keyboard.ReleaseCalls);
+        Assert.Empty(sent);
     }
 
     [Fact]
@@ -922,8 +918,8 @@ public class MainViewModelTests
 
             using var vm = new MainViewModel(config, bt)
             {
-                IsAdministratorForTest = () => true,
-                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+                SendVoiceShortcutDownForTest = _ => true,
+                SendVoiceShortcutUpForTest = _ => true
             };
 
             bt.RaiseVoiceSessionStarted(remoteB);
@@ -966,8 +962,8 @@ public class MainViewModelTests
 
             using var vm = new MainViewModel(config, bt)
             {
-                IsAdministratorForTest = () => true,
-                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+                SendVoiceShortcutDownForTest = _ => true,
+                SendVoiceShortcutUpForTest = _ => true
             };
             bt.RaiseVoiceSessionStarted(remoteB);
             Assert.True(vm.IsVoiceActive);
@@ -1330,8 +1326,8 @@ public class MainViewModelTests
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
             using var vm = new MainViewModel(config, bt)
             {
-                IsAdministratorForTest = () => true,
-                UsbKeyboardForTest = new FakeUsbKeyboardSender()
+                SendVoiceShortcutDownForTest = _ => true,
+                SendVoiceShortcutUpForTest = _ => true
             };
 
             Assert.False(vm.HasWarningBanner);
@@ -1992,13 +1988,14 @@ public class MainViewModelTests
     [Theory]
     [InlineData(TargetInputTool.WeChatInput, VoiceTriggerMode.HoldToTalk, "Ctrl+F5")]
     [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.HoldToTalk, "RAlt")]
+    [InlineData(TargetInputTool.DoubaoInput, VoiceTriggerMode.ClickToToggle, "RAlt")]
     [InlineData(TargetInputTool.Chatterfly, VoiceTriggerMode.HoldToTalk, "Ctrl+Shift+V")]
     [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+V")]
     [InlineData(TargetInputTool.Typeless, VoiceTriggerMode.ClickToToggle, "Ctrl+Alt+V")]
     [InlineData(TargetInputTool.WisprFlow, VoiceTriggerMode.HoldToTalk, "Ctrl+Win")]
     [InlineData(TargetInputTool.WindowsDictation, VoiceTriggerMode.ClickToToggle, "Win+H")]
     [InlineData(TargetInputTool.Custom, VoiceTriggerMode.HoldToTalk, "Ctrl+Alt+F9")]
-    public void VoiceSession_AllInputTools_SendAndReleaseViaUsbIpKeyboard(
+    public void VoiceSession_UsesUsbIpOnlyForDoubaoAndReleasesThroughTheSameSender(
         TargetInputTool tool,
         VoiceTriggerMode triggerMode,
         string shortcut)
@@ -2022,27 +2019,37 @@ public class MainViewModelTests
             };
             bt.ReadyAddresses.Add(bt.ConnectedDeviceAddress);
 
+            bool usbIp = tool == TargetInputTool.DoubaoInput;
             var fakeUsb = new FakeUsbKeyboardSender();
+            var nativeEvents = new List<(string Edge, string Shortcut)>();
             using var vm = new MainViewModel(config, bt)
             {
-                IsAdministratorForTest = () => true,
-                UsbKeyboardForTest = fakeUsb
+                IsAdministratorForTest = () => usbIp,
+                UsbKeyboardForTest = fakeUsb,
+                SendVoiceShortcutDownForTest = key => { nativeEvents.Add(("down", key)); return true; },
+                SendVoiceShortcutUpForTest = key => { nativeEvents.Add(("up", key)); return true; },
+                SendVoiceShortcutClickForTest = key => { nativeEvents.Add(("click", key)); return true; }
             };
 
             bt.RaiseVoiceSessionStarted(bt.ConnectedDeviceAddress);
+            config.Current.InputTool.Tool = usbIp ? TargetInputTool.WeChatInput : TargetInputTool.DoubaoInput;
             bt.RaiseVoiceSessionEnded(bt.ConnectedDeviceAddress);
 
-            if (triggerMode == VoiceTriggerMode.HoldToTalk)
+            bool hold = triggerMode == VoiceTriggerMode.HoldToTalk;
+            if (usbIp)
             {
-                Assert.Equal([shortcut], fakeUsb.DownCalls);
-                Assert.Equal(1, fakeUsb.ReleaseCalls);
-                Assert.Empty(fakeUsb.ClickCalls);
+                Assert.Equal(hold ? [shortcut] : [], fakeUsb.DownCalls);
+                Assert.Equal(hold ? 1 : 0, fakeUsb.ReleaseCalls);
+                Assert.Equal(hold ? [] : [shortcut, shortcut], fakeUsb.ClickCalls);
+                Assert.Empty(nativeEvents);
             }
             else
             {
-                Assert.Equal([shortcut, shortcut], fakeUsb.ClickCalls);
                 Assert.Empty(fakeUsb.DownCalls);
                 Assert.Equal(0, fakeUsb.ReleaseCalls);
+                Assert.Empty(fakeUsb.ClickCalls);
+                Assert.Equal(hold ? [("down", shortcut), ("up", shortcut)] :
+                    [("click", shortcut), ("click", shortcut)], nativeEvents);
             }
             Assert.False(vm.HasWarningBanner);
         }
@@ -2050,6 +2057,30 @@ public class MainViewModelTests
         {
             if (File.Exists(path)) File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void DoubaoVoiceSession_RequiresExplicitKeyboardPreparationAndDoesNotFallBack()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-doubao-prepare-{Guid.NewGuid():N}.json"));
+        config.Current.InputTool.Tool = TargetInputTool.DoubaoInput;
+        config.Current.InputTool.Shortcut = "RAlt";
+        var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = 1 };
+        var nativeEvents = new List<string>();
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            IsAdministratorForTest = () => true,
+            SendVoiceShortcutDownForTest = key => { nativeEvents.Add(key); return true; },
+            SendVoiceShortcutUpForTest = key => { nativeEvents.Add(key); return true; }
+        };
+
+        bluetooth.RaiseVoiceSessionStarted(1);
+        bluetooth.RaiseVoiceSessionEnded(1);
+
+        Assert.Empty(nativeEvents);
+        Assert.Null(vm.UsbKeyboardForTest);
+        Assert.Contains("准备并启用", vm.WarningBannerMessage);
+        Assert.True(vm.EnvironmentVm.UsbKeyboardDriver?.IsRequired);
     }
 
     [Fact]
@@ -2111,23 +2142,24 @@ public class MainViewModelTests
                 });
             });
             var bluetooth = new TestBluetoothManager { IsConnected = true, IsReady = true, ConnectedDeviceAddress = address };
-            var keyboard = new FakeUsbKeyboardSender();
+            var down = new List<string>();
+            var up = new List<string>();
             using var vm = new MainViewModel(config, bluetooth)
             {
-                IsAdministratorForTest = () => true,
-                UsbKeyboardForTest = keyboard
+                SendVoiceShortcutDownForTest = key => { down.Add(key); return true; },
+                SendVoiceShortcutUpForTest = key => { up.Add(key); return true; }
             };
 
             bluetooth.RaiseVoiceSessionStarted(address);
             PressMappedButton();
             Assert.Contains("录音结束后", vm.TemporaryVoiceShortcutStatus);
-            Assert.Equal(["Ctrl+F9"], keyboard.DownCalls);
-            Assert.Equal(0, keyboard.ReleaseCalls);
+            Assert.Equal(["Ctrl+F9"], down);
+            Assert.Empty(up);
             PressMappedButton();
             Assert.Null(vm.TemporaryVoiceShortcutStatus);
             PressMappedButton();
             bluetooth.RaiseVoiceSessionEnded(address);
-            Assert.Equal(1, keyboard.ReleaseCalls);
+            Assert.Equal(["Ctrl+F9"], up);
             Assert.Equal("临时语音快捷键：Ctrl+Win", vm.TemporaryVoiceShortcutStatus);
 
             bluetooth.RaiseVoiceSessionStarted(address);
@@ -2138,8 +2170,8 @@ public class MainViewModelTests
 
             bluetooth.RaiseVoiceSessionStarted(address);
             bluetooth.RaiseVoiceSessionEnded(address);
-            Assert.Equal(["Ctrl+F9", "Ctrl+Win", "Ctrl+F9"], keyboard.DownCalls);
-            Assert.Equal(3, keyboard.ReleaseCalls);
+            Assert.Equal(["Ctrl+F9", "Ctrl+Win", "Ctrl+F9"], down);
+            Assert.Equal(down, up);
             Assert.Equal("Ctrl+F9", new ConfigService(path).Current.InputTool.Shortcut);
 
             void PressMappedButton()
@@ -2163,9 +2195,9 @@ public class MainViewModelTests
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
-                cfg.InputTool.Tool = TargetInputTool.Chatterfly;
+                cfg.InputTool.Tool = TargetInputTool.DoubaoInput;
                 cfg.InputTool.TriggerMode = VoiceTriggerMode.HoldToTalk;
-                cfg.InputTool.Shortcut = "Ctrl+Shift+V";
+                cfg.InputTool.Shortcut = "RAlt";
             });
 
             var bt = new TestBluetoothManager
@@ -2243,7 +2275,7 @@ public class MainViewModelTests
             {
                 SelectedDevice = dev
             };
-            onboarding.ApplyPreset("Chatterfly");
+            onboarding.ApplyPreset("DoubaoInput");
             onboarding.NextStep();
             Assert.Equal(WizardStep.TranscriptionVerify, onboarding.CurrentWizardStep);
 

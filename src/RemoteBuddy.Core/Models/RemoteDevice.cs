@@ -370,6 +370,11 @@ public class InputToolConfig
     public VoiceTriggerMode TriggerMode { get; set; } = VoiceTriggerMode.HoldToTalk;
     public string Shortcut { get; set; } = DefaultWeChatShortcut;
     public string PreferredAudioInputDevice { get; set; } = "CABLE Output";
+
+    [JsonIgnore]
+    public bool UsesUsbIpShortcut => UsesUsbIp(Tool);
+
+    public static bool UsesUsbIp(TargetInputTool tool) => tool == TargetInputTool.DoubaoInput;
 }
 
 public enum ColorMode

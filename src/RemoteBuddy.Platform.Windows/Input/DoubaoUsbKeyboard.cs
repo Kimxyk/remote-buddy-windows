@@ -8,6 +8,7 @@ namespace RemoteBuddy.Platform.Windows.Input;
 
 public interface IUsbKeyboardSender : IDisposable
 {
+    bool IsReady { get; }
     bool SendDown(string shortcut);
     bool Release();
     bool SendClick(string shortcut);
@@ -22,6 +23,32 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
     private bool _keysHeld;
     private bool _disposed;
 
+    public bool IsReady
+    {
+        get { lock (_sync) return _keyboard != null; }
+    }
+
+    public bool TryPrepare()
+    {
+        lock (_sync)
+        {
+            if (_disposed) return false;
+            try
+            {
+                // Creating the USB/IP controller can install or update a system
+                // driver. Only the explicit preparation command calls this method.
+                EnsureKeyboard();
+                return true;
+            }
+            catch (Exception error)
+            {
+                AppLogger.Error("USB/IP keyboard preparation failed", error, nameof(DoubaoUsbKeyboard));
+                ResetControllerLocked();
+                return false;
+            }
+        }
+    }
+
     public bool SendDown(string shortcut)
     {
         if (!TryEncodeShortcut(shortcut, out byte modifiers, out byte key))
@@ -32,13 +59,12 @@ public sealed class DoubaoUsbKeyboard : IUsbKeyboardSender, IDisposable
 
         lock (_sync)
         {
-            if (_disposed) return false;
+            if (_disposed || _keyboard == null) return false;
             try
             {
-                EnsureKeyboard();
                 _keysHeld = true;
                 HMKey[] keys = key == 0 ? [] : [(HMKey)key];
-                _keyboard!.SubmitKeyboard((HMKeyModifiers)modifiers, keys);
+                _keyboard.SubmitKeyboard((HMKeyModifiers)modifiers, keys);
                 return true;
             }
             catch (Exception error)

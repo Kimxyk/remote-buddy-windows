@@ -82,7 +82,7 @@ SOFTWARE.
 
 VB-CABLE Virtual Audio Device is developed and copyrighted by Vincent Burel / VB-Audio Software (<https://vb-audio.com/Cable/>).
 
-VB-CABLE is not bundled, sublicensed, or redistributed in this repository or binary releases. Users download and install VB-CABLE independently under its own license terms from VB-Audio Software.
+The Remote Buddy release ZIP does not contain VB-CABLE. When a user requests installation, Remote Buddy downloads the unmodified VB-CABLE Pack 46 ZIP from the project mirror, with VB-Audio's official download as a fallback, verifies its checksum, and opens the vendor installer. VB-CABLE is available under [VB-Audio's own license terms](https://vb-audio.com/Services/licensing.htm).
 
 ## HIDMaestro and usbip-win2
 

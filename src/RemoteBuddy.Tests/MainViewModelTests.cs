@@ -2061,6 +2061,39 @@ public class MainViewModelTests
         }
     }
 
+    [Theory]
+    [InlineData(TargetInputTool.DoubaoInput, false, true)]
+    [InlineData(TargetInputTool.DoubaoInput, true, false)]
+    [InlineData(TargetInputTool.WeChatInput, false, false)]
+    [InlineData(TargetInputTool.Chatterfly, false, false)]
+    public void Startup_ShowsPermissionNoticeOnlyForDoubaoAtStandardPrivilege(
+        TargetInputTool tool, bool administrator, bool expectNotice)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-startup-{Guid.NewGuid():N}.json"));
+        config.Current.InputTool.Tool = tool;
+        var bluetooth = new TestBluetoothManager();
+        var restarted = false;
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            IsAdministratorForTest = () => administrator,
+            RestartAsAdministratorForTest = () => { restarted = true; return false; }
+        };
+
+        vm.ShowVoiceShortcutStartupNotice();
+
+        Assert.Equal(expectNotice, vm.HasWarningBanner);
+        Assert.Null(vm.UsbKeyboardForTest);
+        Assert.Equal(0, bluetooth.StartVoiceSessionCount);
+        Assert.False(restarted);
+        if (expectNotice)
+        {
+            Assert.Contains("普通用户权限", vm.WarningBannerMessage);
+            Assert.Equal("以管理员身份重启", vm.WarningBannerActionText);
+            vm.ExecuteWarningBannerActionCommand.Execute(null);
+            Assert.True(restarted);
+        }
+    }
+
     [Fact]
     public void DoubaoVoiceSession_RequiresExplicitKeyboardPreparationAndDoesNotFallBack()
     {

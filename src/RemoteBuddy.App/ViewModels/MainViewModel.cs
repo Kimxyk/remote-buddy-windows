@@ -256,6 +256,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _usbKeyboardDriver.IsRequired = InputToolConfig.UsesUsbIp(tool);
     }
 
+    internal void ShowVoiceShortcutStartupNotice()
+    {
+        if (!_configService.Current.InputTool.UsesUsbIpShortcut || IsAdministratorForTest() || HasWarningBanner)
+            return;
+
+        _activeWarningKind = WarningKind.UsbKeyboard;
+        WarningBannerMessage = "当前以普通用户权限运行。使用豆包语音前，请以管理员身份重启并准备 USB/IP 虚拟键盘。其他遥控器功能仍可使用。";
+        WarningBannerActionText = "以管理员身份重启";
+    }
+
     public bool IsMainWindowActive { get; set; }
 
     public bool IsModalConfirmationOpen { get; set; }

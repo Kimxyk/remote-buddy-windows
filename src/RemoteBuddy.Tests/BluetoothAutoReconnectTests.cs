@@ -215,6 +215,24 @@ public class BluetoothAutoReconnectTests
     }
 
     [Fact]
+    public async Task ConnectAsync_ReportsTimeoutBeforeAcquiringDevice()
+    {
+        const ulong address = 0xC05D39F86E0C;
+        using var manager = new WinRtBluetoothManager();
+        var notifications = new List<(ulong Address, bool Connected, string Reason)>();
+        manager.ConnectionStatusChanged += (remote, connected, reason) => notifications.Add((remote, connected, reason));
+
+        bool connected = await manager.ConnectAsync(address, TimeSpan.FromMilliseconds(20), async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("Device acquisition should time out.");
+        }).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(connected);
+        Assert.Equal((address, false, "蓝牙语音服务协商超时"), Assert.Single(notifications));
+    }
+
+    [Fact]
     public async Task GattHandshakeCancellationDoesNotWaitForOldResultAndDiscardsItOnArrival()
     {
         var request = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);

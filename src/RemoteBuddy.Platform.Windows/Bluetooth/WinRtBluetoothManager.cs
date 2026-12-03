@@ -348,7 +348,12 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    public async Task<bool> ConnectAsync(ulong bluetoothAddress)
+    public Task<bool> ConnectAsync(ulong bluetoothAddress) => ConnectAsync(bluetoothAddress, VoiceHandshakeTimeout,
+        token => AwaitWinRtOperationAsync(() => BluetoothLEDevice.FromBluetoothAddressAsync(bluetoothAddress),
+            token, lateDevice => lateDevice?.Dispose()));
+
+    internal async Task<bool> ConnectAsync(ulong bluetoothAddress, TimeSpan handshakeTimeout,
+        Func<CancellationToken, Task<BluetoothLEDevice>> acquireDevice)
     {
         AppLogger.Info($"ConnectAsync initiated for BluetoothAddress: 0x{bluetoothAddress:X12}", "BluetoothManager");
         Disconnect();
@@ -369,13 +374,12 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         void CleanupAttempt() => Disconnect(string.Empty, expectedConnectionGeneration: targetConnGen);
 
         using var handshakeDeadline = CancellationTokenSource.CreateLinkedTokenSource(connToken);
-        handshakeDeadline.CancelAfter(VoiceHandshakeTimeout);
+        handshakeDeadline.CancelAfter(handshakeTimeout);
         CancellationToken handshakeToken = handshakeDeadline.Token;
         GattDeviceService? unownedAtvvService = null;
         try
         {
-            var device = await AwaitWinRtOperationAsync(() => BluetoothLEDevice.FromBluetoothAddressAsync(bluetoothAddress),
-                handshakeToken, lateDevice => lateDevice?.Dispose()).ConfigureAwait(false);
+            var device = await acquireDevice(handshakeToken).ConfigureAwait(false);
             lock (_stateLock)
             {
                 if (targetConnGen != _connectionGeneration)
@@ -712,7 +716,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         catch (OperationCanceledException)
         {
             AppLogger.Warn($"Timed out negotiating Bluetooth connection for 0x{bluetoothAddress:X12}", "BluetoothManager");
-            Disconnect("蓝牙语音服务协商超时", expectedConnectionGeneration: targetConnGen);
+            Disconnect("蓝牙语音服务协商超时", expectedConnectionGeneration: targetConnGen, reportAttemptFailure: true);
             return false;
         }
         catch (Exception ex)
@@ -2611,7 +2615,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     public void Disconnect() => Disconnect(string.Empty);
 
     private void Disconnect(string? disconnectReason, BluetoothLEDevice? expectedDevice = null,
-        int? expectedConnectionGeneration = null)
+        int? expectedConnectionGeneration = null, bool reportAttemptFailure = false)
     {
         bool hadConnection = false;
         ulong disconnectedAddress = 0;
@@ -2733,7 +2737,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
         PublishVoiceNotifications();
 
-        if (hadConnection)
+        if (hadConnection || reportAttemptFailure)
         {
             ConnectionStatusChanged?.Invoke(disconnectedAddress, false, disconnectReason ?? string.Empty);
         }

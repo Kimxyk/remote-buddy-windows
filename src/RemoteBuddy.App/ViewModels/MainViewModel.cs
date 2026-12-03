@@ -1187,9 +1187,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RunOnUi(() =>
         {
             var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == resolved);
-            if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.ButtonTest } onboarding &&
-                (onboarding.SelectedDevice?.BluetoothAddress == resolved || (resolved == 0 && onboarding.SelectedDevice != null)))
-                onboarding.NotifyButtonPressed(RemoteButton.Voice);
+            if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.ButtonTest } onboarding)
+                onboarding.NotifyButtonPressed(RemoteButton.Voice, resolved);
             else if (ActiveOnboardingVm == null && device != null)
                 ShowMappingPress(RemoteButton.Voice, true, device);
         });
@@ -1298,9 +1297,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
-        ulong address = handle == IntPtr.Zero ? _bluetoothManager.ConnectedDeviceAddress :
-            _rawAddresses.GetValueOrDefault(handle);
-        HandleDeviceButton(address, button, isDown, InputSource.RawInput);
+        if (handle != IntPtr.Zero && _rawAddresses.TryGetValue(handle, out ulong address))
+            HandleDeviceButton(address, button, isDown, InputSource.RawInput);
     }
 
     internal void HandleDeviceButton(ulong address, RemoteButton button, bool isDown, InputSource source = InputSource.Direct)
@@ -1338,7 +1336,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
             LogButtonRoute("routed to wizard");
-            if (isDown) onboarding.NotifyButtonPressed(button);
+            if (isDown) onboarding.NotifyButtonPressed(button, address);
             if (button != RemoteButton.Voice || onboarding.CurrentWizardStep is not
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }

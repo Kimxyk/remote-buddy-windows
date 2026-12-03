@@ -642,7 +642,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             {
                 if (CurrentWizardStep == WizardStep.ButtonTest)
                 {
-                    NotifyButtonPressed(RemoteButton.Voice);
+                    NotifyButtonPressed(RemoteButton.Voice, addr);
                 }
                 else if (CurrentWizardStep == WizardStep.TranscriptionVerify)
                 {
@@ -810,17 +810,18 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void NotifyButtonPressed(RemoteButton button)
+    internal void NotifyButtonPressed(RemoteButton button, ulong sourceAddress)
     {
-        AppLogger.Info($"OnboardingViewModel: NotifyButtonPressed: button={button}, step={CurrentWizardStep}", "OnboardingViewModel");
-        if (CurrentWizardStep != WizardStep.ButtonTest || button == RemoteButton.None) return;
-        if (IsTestingChromecast && !IsDeviceConnected) return;
+        if (CurrentWizardStep != WizardStep.ButtonTest || button == RemoteButton.None ||
+            sourceAddress == 0 || SelectedDevice?.BluetoothAddress != sourceAddress) return;
 
         if (button == RemoteButton.Voice)
         {
             if (!HasButtonTested) LastPressedButtonName = "已识别语音键，等待普通按键";
             return;
         }
+
+        if (!IsDeviceConnected) return;
 
         LastPressedButtonName = $"已按下: {GetButtonFriendlyName(button)}";
         HasButtonTested = true;

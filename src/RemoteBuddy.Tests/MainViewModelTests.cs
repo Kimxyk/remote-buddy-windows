@@ -426,7 +426,7 @@ public class MainViewModelTests
             };
 
             // Press voice button from active remote (ETW / direct stream)
-            vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Voice, true);
+            vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.Etw);
 
             Assert.Equal(1, bt.StartVoiceSessionCount);
         }
@@ -485,7 +485,7 @@ public class MainViewModelTests
             vm.MappingVm.HardwareButtonPressed += btn => pressedButton = btn;
 
             // Event from G9N9N (active Bluetooth address) arrives
-            vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Home, true);
+            vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Home, true, MainViewModel.InputSource.Etw);
             Assert.Equal([ButtonAction.TaskView], mappedActions);
 
             // Since Xiaomi is selected in Mapping UI but event was from G9N9N, MappingVm should NOT receive press
@@ -493,7 +493,7 @@ public class MainViewModelTests
 
             // Now switch Mapping UI to view G9N9N
             vm.MappingVm.SelectedDevice = g9n9n;
-            vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Back, true);
+            vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Back, true, MainViewModel.InputSource.Etw);
 
             // Now it matches, so MappingVm should receive press
             Assert.Equal(RemoteButton.Back, pressedButton);
@@ -504,8 +504,10 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public void MainViewModel_Onboarding_IgnoresButtonFromOtherRemote()
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003)]
+    [InlineData(RemoteModelType.T1Remote)]
+    public void MainViewModel_Onboarding_OnlyAcceptsButtonsFromSelectedRemote(RemoteModelType model)
     {
         string path = Path.Combine(Path.GetTempPath(), $"vib-mvm-onb-iso-{Guid.NewGuid():N}.json");
         try
@@ -522,6 +524,7 @@ public class MainViewModelTests
                 Id = "DEV_XIAOMI",
                 Name = "Xiaomi Remote",
                 BluetoothAddress = 0xA4C138123456,
+                ModelType = model
             };
             config.Current.Devices.Add(g9n9n);
             config.Current.Devices.Add(xiaomi);
@@ -533,6 +536,8 @@ public class MainViewModelTests
                 IsReady = true,
                 ConnectedDeviceAddress = 0x4754514C6FCC
             };
+            bt.ReadyAddresses.Add(g9n9n.BluetoothAddress);
+            bt.ReadyAddresses.Add(xiaomi.BluetoothAddress);
 
             using var vm = new MainViewModel(config, bt)
             {
@@ -541,17 +546,23 @@ public class MainViewModelTests
             };
 
             // Start onboarding for Xiaomi
-            var onboardingVm = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly);
+            using var onboardingVm = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly);
             onboardingVm.SelectedDevice = xiaomi;
+            onboardingVm.IsDeviceConnected = true;
             onboardingVm.CurrentStep = 2; // Step 2 is ButtonTest in DeviceOnly mode
             vm.ActiveOnboardingVm = onboardingVm;
 
-            // Button event arrives from connected G9N9N (not Xiaomi)
+            // Source-less keyboard input and a different remote cannot verify the selected device.
             vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Back, true);
+            vm.HandleDeviceButton(g9n9n.BluetoothAddress, RemoteButton.Back, true, MainViewModel.InputSource.Etw);
 
             // Xiaomi onboarding must NOT receive G9N9N's button press
             Assert.False(onboardingVm.HasButtonTested);
             Assert.NotEqual("已按下: 返回键", onboardingVm.LastPressedButtonName);
+
+            vm.HandleDeviceButton(xiaomi.BluetoothAddress, RemoteButton.Back, true, MainViewModel.InputSource.HidReader);
+            Assert.True(onboardingVm.HasButtonTested);
+            Assert.Equal("已按下: 返回键", onboardingVm.LastPressedButtonName);
         }
         finally
         {
@@ -2041,8 +2052,8 @@ public class MainViewModelTests
             vm.ActiveOnboardingVm = onboarding;
 
             // Raw voice release must NOT stop voice session when staged verification mode is ClickToToggle
-            vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Voice, true);
-            vm.HandleRawButtonEvent(IntPtr.Zero, RemoteButton.Voice, false);
+            vm.HandleDeviceButton(dev.BluetoothAddress, RemoteButton.Voice, true, MainViewModel.InputSource.RawInput);
+            vm.HandleDeviceButton(dev.BluetoothAddress, RemoteButton.Voice, false, MainViewModel.InputSource.RawInput);
             Assert.Equal(1, bt.StartVoiceSessionCount);
             Assert.Equal(0, bt.StopVoiceSessionCount);
 

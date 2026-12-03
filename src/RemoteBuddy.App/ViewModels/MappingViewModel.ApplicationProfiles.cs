@@ -108,10 +108,6 @@ public partial class MappingViewModel
         : string.IsNullOrEmpty(profile.PackageFamilyName)
             ? profile.ExecutablePath
             : $"{profile.ExecutablePath}\nPackageFamilyName: {profile.PackageFamilyName}";
-    public bool CanApplyBrowserMapping => SelectedDevice?.ModelType == RemoteModelType.GoogleG9N9N &&
-        (string.Equals(Path.GetFileName(ApplicationMappingPath), "chrome.exe", StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(Path.GetFileName(ApplicationMappingPath), "msedge.exe", StringComparison.OrdinalIgnoreCase));
-
     partial void OnSelectedApplicationScopeChanged(MappingApplicationScope? value)
     {
         if (!_refreshingApplicationScopes)
@@ -127,7 +123,6 @@ public partial class MappingViewModel
         OnPropertyChanged(nameof(IsApplicationMapping));
         OnPropertyChanged(nameof(ApplicationMappingPath));
         OnPropertyChanged(nameof(ApplicationMappingIdentity));
-        OnPropertyChanged(nameof(CanApplyBrowserMapping));
         OnPropertyChanged(nameof(RestoreEditingActionLabel));
         OnPropertyChanged(nameof(CanRestoreEditingDefault));
     }
@@ -196,33 +191,6 @@ public partial class MappingViewModel
         CloseEditor();
         RefreshApplicationScopes();
         LoadMappings();
-    }
-
-    [RelayCommand]
-    public void ApplyBrowserMapping()
-    {
-        if (!CanApplyBrowserMapping || SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile) return;
-
-        _config.Update(_ =>
-        {
-            Set(RemoteButton.Up, ButtonTrigger.SingleClick, ButtonAction.ScrollUp);
-            Set(RemoteButton.Down, ButtonTrigger.SingleClick, ButtonAction.ScrollDown);
-            Set(RemoteButton.Left, ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough);
-            Set(RemoteButton.Right, ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough);
-            Set(RemoteButton.YouTube, ButtonTrigger.SingleClick, ButtonAction.Refresh);
-            Set(RemoteButton.Netflix, ButtonTrigger.SingleClick, ButtonAction.CloseWindow);
-        });
-        CloseEditor();
-        LoadMappings();
-
-        void Set(RemoteButton button, ButtonTrigger trigger, ButtonAction action)
-        {
-            if (profile.OverridesTrigger(button, trigger)) return;
-            var inherited = device.ResolveButtonMapping(button, null) ?? new ButtonMapping { Button = button };
-            var edited = profile.Resolve(inherited).Clone();
-            edited.SetConfiguredAction(trigger, new ConfiguredButtonAction { Action = action });
-            profile.SaveButton(inherited, edited);
-        }
     }
 
     private void SaveApplicationMapping(RemoteDevice device, ApplicationButtonProfile profile, ButtonMapping edited)

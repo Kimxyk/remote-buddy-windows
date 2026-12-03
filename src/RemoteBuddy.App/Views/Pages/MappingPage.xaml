@@ -88,8 +88,6 @@
                                 ToolTip="手动选择 .exe（应用不在列表时使用）"/>
                         <Button Content="刷新" Command="{Binding RefreshApplicationsCommand}" Margin="0,0,8,0" Padding="10,5"
                                 ToolTip="重新扫描已安装应用"/>
-                        <Button Content="应用浏览器预设" Command="{Binding ApplyBrowserMappingCommand}" Margin="0,0,8,0" Padding="10,5"
-                                Visibility="{Binding CanApplyBrowserMapping, Converter={StaticResource BoolToVisibilityConverter}}"/>
                         <Button Content="移除应用映射" Click="RemoveMappingApplication" Padding="10,5"
                                 Visibility="{Binding IsApplicationMapping, Converter={StaticResource BoolToVisibilityConverter}}"/>
                     </WrapPanel>

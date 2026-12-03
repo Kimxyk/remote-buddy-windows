@@ -202,6 +202,7 @@ public class MainViewModelTests
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
+        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
         bluetooth.RaiseVoiceSessionEnded(1);
         Assert.Empty(sent);
     }
@@ -226,6 +227,7 @@ public class MainViewModelTests
         Assert.True(focus.Token.IsCancellationRequested);
         focus.Completion.SetResult(AppFocusResult.ComposerFocused);
         Assert.Empty(sent);
+        Assert.Equal(0, bluetooth.StopVoiceSessionCount);
     }
 
     [Fact]
@@ -2075,12 +2077,38 @@ public class MainViewModelTests
         };
 
         bluetooth.RaiseVoiceSessionStarted(1);
+        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
         bluetooth.RaiseVoiceSessionEnded(1);
 
         Assert.Empty(nativeEvents);
         Assert.Null(vm.UsbKeyboardForTest);
         Assert.Contains("准备并启用", vm.WarningBannerMessage);
         Assert.True(vm.EnvironmentVm.UsbKeyboardDriver?.IsRequired);
+    }
+
+    [Fact]
+    public void VoiceSession_WhenSendInputFails_StopsOnlyThatSession()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-failure-{Guid.NewGuid():N}.json"));
+        var bluetooth = new TestBluetoothManager();
+        int releases = 0;
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            SendVoiceShortcutDownForTest = _ => false,
+            SendVoiceShortcutUpForTest = _ => { releases++; return true; }
+        };
+
+        bluetooth.RaiseVoiceSessionStarted(1);
+        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
+        Assert.False(bluetooth.IsStreaming);
+        bluetooth.RaiseVoiceSessionEnded(1);
+        Assert.Equal(0, releases);
+
+        vm.SendVoiceShortcutDownForTest = _ => true;
+        bluetooth.RaiseVoiceSessionStarted(2);
+        Assert.Equal(1, bluetooth.StopVoiceSessionCount);
+        bluetooth.RaiseVoiceSessionEnded(2);
+        Assert.Equal(1, releases);
     }
 
     [Fact]

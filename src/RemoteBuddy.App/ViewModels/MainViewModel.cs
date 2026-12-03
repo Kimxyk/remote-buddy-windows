@@ -1523,7 +1523,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             result = await focus.FocusAsync(target, IsVoiceLive, cancellation.Token)
                 .WaitAsync(AppComposerFocus.FocusTimeout, cancellation.Token);
-            if (cancellation.IsCancellationRequested) return;
+            if (cancellation.IsCancellationRequested)
+            {
+                StopUndispatchedVoiceSession(session);
+                return;
+            }
         }
         catch (TimeoutException)
         {
@@ -1532,6 +1536,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+            StopUndispatchedVoiceSession(session);
+            return;
+        }
+        catch (Exception error)
+        {
+            AppLogger.Error("Could not prepare the target for voice input", error, "MainViewModel");
+            StopUndispatchedVoiceSession(session);
             return;
         }
         finally
@@ -1544,7 +1555,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             result = AppFocusResult.ForegroundChanged;
 
         AppLogger.Info($"Application integration focus: app={target.IntegrationId}, result={result}", "MainViewModel");
-        if (result != AppFocusResult.ForegroundChanged && IsVoiceLive())
+        if (result == AppFocusResult.ForegroundChanged)
+        {
+            if (StopUndispatchedVoiceSession(session))
+                ActionFeedbackCenter.RecordFailure("voice_shortcut", "语音输入", "前台应用已切换，请在目标应用中重试。");
+        }
+        else if (IsVoiceLive())
             StartVoiceShortcut(session);
 
         bool IsVoiceLive()
@@ -1573,6 +1589,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _activeVoiceSession = session with { ShortcutSent = shortcutSent };
         if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.TranscriptionVerify } activeOnboarding)
             activeOnboarding.RecordVoiceShortcutDispatch(shortcutSent, failureReason);
+        if (!shortcutSent) StopUndispatchedVoiceSession(session);
+    }
+
+    private bool StopUndispatchedVoiceSession(ActiveVoiceSession session)
+    {
+        lock (_voiceLifecycleLock)
+        {
+            if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token ||
+                !_bluetoothManager.IsStreaming) return false;
+            _ = session.DeviceAddress == 0
+                ? _bluetoothManager.StopVoiceSessionAsync()
+                : _bluetoothManager.StopVoiceSessionAsync(session.DeviceAddress);
+            return true;
+        }
     }
 
     private (bool Sent, string? FailureReason) SendVoiceShortcut(ActiveVoiceSession session)

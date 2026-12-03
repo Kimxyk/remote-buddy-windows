@@ -6,9 +6,11 @@ using RemoteBuddy.Core.Diagnostics;
 
 namespace RemoteBuddy.Platform.Windows.Input;
 
-/// <summary>Stops a verified remote's held F5 from contaminating its IME chord.</summary>
+/// <summary>Suppresses native voice-key side effects for supported remotes.</summary>
 public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDisposable
 {
+    private const int BrowserSearchKey = 0xAA;
+    private const uint InjectedKeyFlag = 0x10;
     private const long MaxHoldDurationMs = 5000; // Expire a stale hold once the voice session is no longer active.
     private const long AbsoluteMaxHoldDurationMs = 310_000; // Hard safety cap (>5 min) prevents permanent key lock if session status ever wedged.
 
@@ -24,6 +26,9 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
     private ushort[] _requiredModifierVks = [];
     private int _allowedUsbF5Downs;
     private int _allowedUsbF5Ups;
+    private bool _t1SearchKeySuppressed;
+
+    public bool IsT1SearchSuppressionEnabled { get; set; }
 
     internal Func<ushort, bool> IsKeyDownForTest { get; set; } = NativeInputSender.IsKeyPhysicallyDown;
 
@@ -127,11 +132,17 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
             if (code >= 0)
             {
                 int vkCode = Marshal.ReadInt32(data);
+                uint flags = (uint)Marshal.ReadInt32(data, 8);
+                if (vkCode == BrowserSearchKey && (flags & InjectedKeyFlag) == 0 &&
+                    SuppressT1SearchKey(message.ToInt64()))
+                {
+                    return (IntPtr)1;
+                }
+
                 if (vkCode == 0x74)
                 {
-                    uint flags = (uint)Marshal.ReadInt32(data, 8);
-                    // Let injected cleanup events through. Observe no other keys.
-                    if ((flags & 0x10) == 0)
+                    // Let injected cleanup events through.
+                    if ((flags & InjectedKeyFlag) == 0)
                     {
                         // The app owns the injected F5 until audio drain completes.
                         // Physical repeats can re-trigger the IME; physical key-up
@@ -184,6 +195,31 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
         catch { }
 
         return CallNextHookEx(_hook, code, message, data);
+    }
+
+    private bool SuppressT1SearchKey(long message)
+    {
+        if (message is 0x101 or 0x105) // WM_KEYUP / WM_SYSKEYUP
+        {
+            bool suppress = _t1SearchKeySuppressed;
+            _t1SearchKeySuppressed = false;
+            return suppress;
+        }
+
+        // This hook has no device handle and can run before Raw Input or ATVV.
+        // Only enable the native AC Search filter while a configured T1 is ready.
+        if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
+        bool suppressDown = IsT1SearchSuppressionEnabled;
+        if (suppressDown && !_t1SearchKeySuppressed)
+        {
+            long tick = Environment.TickCount64;
+            // Keep file I/O off the keyboard-hook callback.
+            ThreadPool.QueueUserWorkItem(static observedAt =>
+                AppLogger.Info($"Blocked physical Browser Search (VK=0xAA) while T1 was ready: tick={observedAt}",
+                    "RemoteVoiceKeyGuard"), tick, preferLocal: false);
+        }
+        _t1SearchKeySuppressed = suppressDown;
+        return suppressDown;
     }
 
     ~RemoteVoiceKeyGuard()

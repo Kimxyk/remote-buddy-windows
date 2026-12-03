@@ -680,7 +680,8 @@ public sealed class RawInputReceiver : IDisposable
                         {
                             for (int u = 0; u < usageLength; u++)
                             {
-                                if (modelType == RemoteModelType.T1Remote && usages[u] == 0x0221) continue;
+                                if (modelType == RemoteModelType.T1Remote &&
+                                    usages[u] == T1RemoteProtocol.VoiceSearchConsumerUsage) continue;
                                 if (G9N9NProtocol.ConsumerButtons.TryGetValue(usages[u], out var btn))
                                 {
                                     currentButtons.Add(btn);

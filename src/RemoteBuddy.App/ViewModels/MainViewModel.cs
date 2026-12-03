@@ -501,6 +501,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
+        bool t1SearchSuppressionEnabled = ready.Any(device => device.IsT1);
+        if (_voiceKeyGuard.IsT1SearchSuppressionEnabled != t1SearchSuppressionEnabled)
+        {
+            _voiceKeyGuard.IsT1SearchSuppressionEnabled = t1SearchSuppressionEnabled;
+            AppLogger.Info($"T1 native AC Search guard enabled={t1SearchSuppressionEnabled}", "MainViewModel");
+        }
         var addresses = ready.Select(device => device.BluetoothAddress).ToHashSet();
         _chromecastButtonReceiver.SetReadyAddresses(addresses);
         foreach (ulong address in _readyAddresses.Except(addresses).ToArray())

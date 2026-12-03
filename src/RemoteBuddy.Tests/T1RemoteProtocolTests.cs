@@ -104,6 +104,16 @@ public class T1RemoteProtocolTests
     }
 
     [Fact]
+    public void ConsumerSearchFromIssue80_DoesNotProduceAnAppButtonOrVoiceEvent()
+    {
+        var report = T1RemoteProtocol.DecodeReport([0x02, 0x21, 0x02]);
+
+        Assert.Equal(T1RemoteProtocol.DecodeStatus.Ignore, report.Status);
+        Assert.Empty(report.Buttons);
+        Assert.False(report.VoiceHoldPressed);
+    }
+
+    [Fact]
     public void Report3_DecodesPowerButton()
     {
         // System power (0x01)

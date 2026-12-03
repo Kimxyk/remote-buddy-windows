@@ -196,6 +196,10 @@ dotnet test RemoteBuddy.sln -c Release
 
 ---
 
+升级 .NET SDK 时，如果 Windows Desktop 运行时版本跟着改变，请将对应上游 WPF 版本的 `THIRD-PARTY-NOTICES.TXT` 添加到 `licenses/dotnet-wpf/<运行时版本>/`，并更新第三方声明中的来源。缺少对应版本的声明时，自包含发布会停止并提示路径。
+
+要锁定未来 Release 的标签和附件，请在 GitHub 仓库的 **Settings → General → Releases** 中启用 **Enable release immutability**。发布流程验证标签与附件摘要。如果 GitHub 报告 Release 可变，工作流会记录警告。 [GitHub 设置说明](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
+
 ## 开源许可
 
 本项目以 **[GPL-3.0-only](LICENSE)** 开源发布。

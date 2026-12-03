@@ -44,14 +44,17 @@
     <PropertyGroup>
       <_RuntimeNoticeDirectory>$(PublishDir)licenses/dotnet</_RuntimeNoticeDirectory>
       <_DesktopRuntimeVersion>@(_DesktopRuntimePack->'%(NuGetPackageVersion)')</_DesktopRuntimeVersion>
+      <_WpfNoticePath>$(MSBuildProjectDirectory)/../../licenses/dotnet-wpf/$(_DesktopRuntimeVersion)/THIRD-PARTY-NOTICES.TXT</_WpfNoticePath>
     </PropertyGroup>
+    <Error Condition="!Exists('$(_WpfNoticePath)')"
+           Text="Add the matching upstream WPF third-party notices at licenses/dotnet-wpf/$(_DesktopRuntimeVersion)/THIRD-PARTY-NOTICES.TXT before publishing Windows Desktop $(_DesktopRuntimeVersion)." />
     <Copy SourceFiles="@(_CoreRuntimePack->'%(PackageDirectory)/LICENSE.TXT')"
           DestinationFiles="$(_RuntimeNoticeDirectory)/NETCore-LICENSE.TXT" />
     <Copy SourceFiles="@(_CoreRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')"
           DestinationFiles="$(_RuntimeNoticeDirectory)/NETCore-THIRD-PARTY-NOTICES.TXT" />
     <Copy SourceFiles="@(_DesktopRuntimePack->'%(PackageDirectory)/LICENSE')"
           DestinationFiles="$(_RuntimeNoticeDirectory)/WindowsDesktop-LICENSE.TXT" />
-    <Copy SourceFiles="$(MSBuildProjectDirectory)/../../licenses/dotnet-wpf/$(_DesktopRuntimeVersion)/THIRD-PARTY-NOTICES.TXT"
+    <Copy SourceFiles="$(_WpfNoticePath)"
           DestinationFiles="$(_RuntimeNoticeDirectory)/WPF-THIRD-PARTY-NOTICES.TXT" />
   </Target>
 

@@ -2215,17 +2215,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         }
                         if (_sessionState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening && IsSmartToggleEligible())
                         {
-                            if (_smartToggle.EnterHandsFreeActive().HasValue)
-                            {
-                                CancelSmartToggleReopenTimer();
-                                Volatile.Write(ref _lastAudioPacketTimeMs, Environment.TickCount64);
-                                _currentSessionId = sessionId;
-                                _audioStopReceived = false;
-                                Interlocked.Increment(ref _audioGeneration);
-                                AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}); hands-free speech active", "BluetoothManager");
-                                if (_sessionState == BluetoothSessionState.Streaming) return;
-                            }
-                            else if (_smartToggle.ShouldStopOnRemoteAudioStart(interaction, _currentSessionId, sessionId))
+                            if (_smartToggle.ShouldStopOnRemoteAudioStart(interaction, _currentSessionId, sessionId))
                             {
                                 _smartToggle.EnterClosing();
                                 CancelSmartToggleReopenTimer();
@@ -2235,6 +2225,16 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                 }
                                 _voiceNotifications.Enqueue(() => _ = StopVoiceSessionAsync(capturedConnGen, observedSessionGeneration));
                                 return;
+                            }
+                            if (_smartToggle.EnterHandsFreeActive().HasValue)
+                            {
+                                CancelSmartToggleReopenTimer();
+                                Volatile.Write(ref _lastAudioPacketTimeMs, Environment.TickCount64);
+                                _currentSessionId = sessionId;
+                                _audioStopReceived = false;
+                                Interlocked.Increment(ref _audioGeneration);
+                                AppLogger.Info($"G9N9N smart-toggle reopened (SessionId={sessionId}); hands-free speech active", "BluetoothManager");
+                                if (_sessionState == BluetoothSessionState.Streaming) return;
                             }
                         }
                     }

@@ -275,6 +275,45 @@ public class G9N9NSmartToggleTests
     }
 
     [Theory]
+    [InlineData(0x00, G9N9NSmartToggleSession.Phase.HandsFreeActive)]
+    [InlineData(0x03, G9N9NSmartToggleSession.Phase.Closing)]
+    public void SmartToggle_AudioStartWhileAwaitingReopen_DistinguishesPhysicalVoicePress(
+        byte interaction, G9N9NSmartToggleSession.Phase expected)
+    {
+        using var manager = new WinRtBluetoothManager { ConnectedDeviceNameOverride = "Chromecast Remote" };
+        var releaseClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closedSessions = new List<byte>();
+        manager.SendClosePacketHandlerForTest = session =>
+        {
+            closedSessions.Add(session);
+            return releaseClose.Task;
+        };
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, 103,
+            G9N9NSmartToggleSession.Phase.AwaitingReopen);
+
+        try
+        {
+            manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, interaction, 0x02, 104]);
+
+            Assert.Equal(expected, manager.SmartTogglePhaseForTest);
+            if (interaction == 0x03)
+            {
+                Assert.Equal(new byte[] { 104, 103 }, closedSessions);
+                Assert.Equal(BluetoothSessionState.Draining, manager.SessionStateForTest);
+            }
+            else
+            {
+                Assert.Empty(closedSessions);
+                Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+            }
+        }
+        finally
+        {
+            releaseClose.TrySetResult();
+        }
+    }
+
+    [Theory]
     [InlineData(BluetoothSessionState.Opening)]
     [InlineData(BluetoothSessionState.Streaming)]
     public void SmartToggle_ReopenRejectsUnsupportedCodec(BluetoothSessionState state)

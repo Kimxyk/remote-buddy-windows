@@ -7,6 +7,7 @@ using System.Threading.Channels;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.Advertisement;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Foundation;
 using Windows.Security.Cryptography;
 using RemoteBuddy.Core.Audio;
 using RemoteBuddy.Core.Bluetooth;
@@ -61,6 +62,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private GattCharacteristic? _controlCharacteristic;
     private GattDeviceService? _batteryService;
     private GattCharacteristic? _batteryCharacteristic;
+    private TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs>? _batteryLevelChangedHandler;
     private int _batteryLevel = -1;
 
     private readonly ImaAdpcmDecoder _decoder = new();
@@ -949,6 +951,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     /// </summary>
     private async Task LoadBatteryLevelAsync(BluetoothLEDevice device, int generation)
     {
+        GattDeviceService? unownedService = null;
         try
         {
             var services = await device.GetGattServicesForUuidAsync(BatteryServiceUuid).AsTask().ConfigureAwait(false);
@@ -966,7 +969,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 return;
             }
 
-            var service = services.Services[0];
+            var service = unownedService = services.Services[0];
             for (int i = 1; i < services.Services.Count; i++)
             {
                 try { services.Services[i].Dispose(); } catch { }
@@ -986,24 +989,24 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             if (characteristic == null)
             {
-                try { service.Dispose(); } catch { }
                 AppLogger.Info($"Battery level characteristic unavailable on '{device.Name}': Status={chars.Status}", "BluetoothManager");
                 return;
             }
 
+            TypedEventHandler<GattCharacteristic, GattValueChangedEventArgs> receiveLevel =
+                (sender, args) => OnBatteryLevelValueChanged(generation, sender, args);
             lock (_stateLock)
             {
-                if (generation != _connectionGeneration || !ReferenceEquals(_connectedDevice, device))
-                {
-                    try { service.Dispose(); } catch { }
-                    return;
-                }
+                if (generation != _connectionGeneration || !ReferenceEquals(_connectedDevice, device)) return;
 
+                // Publish ownership only as part of the same operation as registration.
+                // Disconnect can then always unregister the handler before disposing its service.
+                characteristic.ValueChanged += receiveLevel;
                 _batteryService = service;
                 _batteryCharacteristic = characteristic;
+                _batteryLevelChangedHandler = receiveLevel;
+                unownedService = null;
             }
-
-            characteristic.ValueChanged += OnBatteryLevelValueChanged;
 
             var notifyStatus = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
                 GattClientCharacteristicConfigurationDescriptorValue.Notify).AsTask().ConfigureAwait(false);
@@ -1016,7 +1019,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (read.Status == GattCommunicationStatus.Success && read.Value is { Length: > 0 } buffer)
             {
                 CryptographicBuffer.CopyToByteArray(buffer, out var bytes);
-                if (bytes is { Length: > 0 }) ApplyBatteryLevel(generation, bytes[0], "read");
+                if (bytes is { Length: > 0 }) ApplyBatteryLevel(generation, characteristic, bytes[0], "read");
             }
             else
             {
@@ -1030,6 +1033,10 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         catch (Exception ex)
         {
             AppLogger.Info($"Battery level query failed: {ex.Message}", "BluetoothManager");
+        }
+        finally
+        {
+            try { unownedService?.Dispose(); } catch { }
         }
     }
 
@@ -1049,15 +1056,13 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    private void OnBatteryLevelValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
+    private void OnBatteryLevelValueChanged(int generation, GattCharacteristic sender, GattValueChangedEventArgs args)
     {
         try
         {
-            int generation;
-            lock (_stateLock) generation = _connectionGeneration;
             if (args.CharacteristicValue is not { Length: > 0 } buffer) return;
             CryptographicBuffer.CopyToByteArray(buffer, out var bytes);
-            if (bytes is { Length: > 0 }) ApplyBatteryLevel(generation, bytes[0], "notify");
+            if (bytes is { Length: > 0 }) ApplyBatteryLevel(generation, sender, bytes[0], "notify");
         }
         catch (Exception ex)
         {
@@ -1065,7 +1070,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
     }
 
-    private void ApplyBatteryLevel(int generation, int level, string source)
+    internal static bool IsCurrentBatterySource(int activeGeneration, object? activeCharacteristic,
+        int sourceGeneration, object sourceCharacteristic) =>
+        activeGeneration == sourceGeneration && ReferenceEquals(activeCharacteristic, sourceCharacteristic);
+
+    private void ApplyBatteryLevel(int generation, GattCharacteristic characteristic, int level, string source)
     {
         if (level is < 0 or > 100) return;
 
@@ -1073,7 +1082,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ulong address;
         lock (_stateLock)
         {
-            if (generation != _connectionGeneration) return;
+            if (!IsCurrentBatterySource(_connectionGeneration, _batteryCharacteristic, generation, characteristic)) return;
             address = _connectedDevice?.BluetoothAddress ?? 0;
             if (address == 0) return;
             changed = _batteryLevel != level;
@@ -2613,7 +2622,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
             if (_batteryCharacteristic != null)
             {
-                _batteryCharacteristic.ValueChanged -= OnBatteryLevelValueChanged;
+                try { _batteryCharacteristic.ValueChanged -= _batteryLevelChangedHandler!; } catch { }
+                _batteryLevelChangedHandler = null;
                 _batteryCharacteristic = null;
             }
 

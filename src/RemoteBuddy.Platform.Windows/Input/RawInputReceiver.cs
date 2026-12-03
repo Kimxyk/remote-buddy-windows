@@ -738,7 +738,7 @@ public sealed class RawInputReceiver : IDisposable
                     {
                         string outcome = !recognized ? "unrecognized" : currentButtons.Count == 0 ? "no mapped buttons" : "decoded";
                         if (_loggedHidReports.Add((hDevice, outcome)))
-                            AppLogger.Info($"RawInput HID report: hDevice=0x{hDevice:X}, model={modelType}, reportId=0x{reportId:X2}, len={reportSize}, outcome={outcome}, buttons={currentButtons.Count}", "RawInputReceiver");
+                            AppLogger.Info($"RawInput HID report: hDevice=0x{hDevice:X}, model={modelType}, reportId=0x{reportId:X2}, len={reportSize}, outcome={outcome}, buttons={currentButtons.Count}, report={Convert.ToHexString(slice)}", "RawInputReceiver");
                     }
 
                     if (!recognized)

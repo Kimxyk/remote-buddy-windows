@@ -56,6 +56,14 @@ public sealed class G9N9NSmartToggleSession
         get { lock (_lock) return _currentPhase == Phase.PhysicalPressed && _physicalReleasedAtMs.HasValue; }
     }
 
+    public long GetPhysicalPressElapsedMs(long nowMs)
+    {
+        lock (_lock)
+        {
+            return _startedAtMs == 0 ? -1 : (_physicalReleasedAtMs ?? nowMs) - _startedAtMs;
+        }
+    }
+
     public void BeginPhysicalPress(long nowMs)
     {
         lock (_lock)

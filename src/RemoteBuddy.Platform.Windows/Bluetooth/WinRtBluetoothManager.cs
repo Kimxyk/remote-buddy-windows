@@ -1445,6 +1445,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         try
         {
             byte[] micClose = ATVVProtocol.BuildMicrophoneClose(sessionId, version);
+            AppLogger.Info($"ATVV control out: MIC_CLOSE (0x{ATVVProtocol.OpcodeMicrophoneClose:X2}), bytes={Convert.ToHexString(micClose)}, sessionId={sessionId}", "BluetoothManager");
             await WriteCharacteristicWithTimeoutAsync(tx, micClose, MicCloseWriteTimeout, connToken).ConfigureAwait(false);
         }
         catch { }
@@ -1955,6 +1956,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void ProcessControlPacketCore(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
     {
         byte opcode = data[0];
+        AppLogger.Info($"ATVV control in: opcode=0x{opcode:X2}, bytes={Convert.ToHexString(data)}", "BluetoothManager");
         switch (opcode)
         {
             case ATVVProtocol.OpcodeCapabilitiesResp: // 0x0B
@@ -2287,7 +2289,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                         {
                             if (phaseBeforeStop == G9N9NSmartToggleSession.Phase.PhysicalPressed && isRemotePhysicalStop)
                             {
-                                AppLogger.Info($"G9N9N smart-toggle stop without reopen (Phase={phaseBeforeStop}, Reason={stopReasonText}); stopping hold-to-talk session", "BluetoothManager");
+                                AppLogger.Info($"G9N9N smart-toggle stop without reopen (Phase={phaseBeforeStop}, Reason={stopReasonText}, pressElapsedMs={_smartToggle.GetPhysicalPressElapsedMs(Environment.TickCount64)}); stopping hold-to-talk session", "BluetoothManager");
                             }
                             else
                             {

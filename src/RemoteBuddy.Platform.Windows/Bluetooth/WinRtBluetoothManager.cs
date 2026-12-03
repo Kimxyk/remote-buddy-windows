@@ -21,6 +21,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 {
     private enum AudioWorkKind { Audio, Sync, Flush }
 
+    private readonly record struct CanceledVoiceOpen(int ConnectionGeneration, int SessionGeneration, byte? SessionId, long ExpiresAtMs);
+
     private readonly record struct AudioWorkItem(
         AudioWorkKind Kind,
         int AudioGeneration,
@@ -86,7 +88,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private int _frameSize = 120;
     private ATVVCapabilities? _capabilities;
     private volatile BluetoothSessionState _sessionState = BluetoothSessionState.Idle;
-    private bool _cancelOpenPending = false;
+    private CanceledVoiceOpen? _canceledVoiceOpen;
     private bool _voiceSessionStartedEmitted = false;
     private bool _audioStopReceived = false;
     private int _connectionGeneration = 0;
@@ -1320,7 +1322,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             caps = _capabilities;
             connToken = _connectionCts?.Token ?? CancellationToken.None;
             _sessionState = BluetoothSessionState.Opening;
-            _cancelOpenPending = false;
+            _canceledVoiceOpen = null;
             _audioStopReceived = false;
             _lastEndedSessionId = null;
             _currentSessionId = null;
@@ -1380,7 +1382,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 return true;
             }
 
-            byte sessionIdToClose = 0;
+            byte? sessionIdToClose = null;
             int closingSession = currentSessGen;
             bool timedOut = completed != startTcs.Task;
             lock (_stateLock)
@@ -1395,9 +1397,8 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     }
                     closingSession = ++_sessionGeneration;
                     _activeOpeningOperationId++;
-                    sessionIdToClose = _currentSessionId ?? 0;
-                    _lastEndedSessionId = sessionIdToClose;
-                    _lastEndedSessionTimeMs = Environment.TickCount64;
+                    sessionIdToClose = _currentSessionId;
+                    RememberCanceledVoiceOpen(sessionIdToClose);
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
                     _audioPlayer.Stop();
@@ -1409,9 +1410,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     timedOut = false;
                 }
             }
-            if (timedOut)
+            if (timedOut && sessionIdToClose is { } knownSessionId)
             {
-                _ = SendClosePacketAsync(sessionIdToClose, currentConnGen, closingSession);
+                _ = SendClosePacketAsync(knownSessionId, currentConnGen, closingSession);
             }
             return false;
         }
@@ -1439,7 +1440,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 {
                     _audioStartTcs = null;
                     _sessionGeneration++;
-                    _cancelOpenPending = true;
+                    RememberCanceledVoiceOpen(_currentSessionId);
                     _smartToggle.Reset();
                     CancelSmartToggleReopenTimer();
                     _audioPlayer.Stop();
@@ -1450,6 +1451,31 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         }
         completion.TrySetResult(false);
         return false;
+    }
+
+    private void RememberCanceledVoiceOpen(byte? sessionId) =>
+        _canceledVoiceOpen = new(_connectionGeneration, _sessionGeneration, sessionId,
+            Environment.TickCount64 + (long)AudioStartWaitTimeout.TotalMilliseconds);
+
+    internal bool ShouldRejectCanceledOpen(byte sessionId, bool hasSessionId, long nowMs)
+    {
+        lock (_stateLock)
+        {
+            if (_canceledVoiceOpen is not { } canceled) return false;
+            if (canceled.ConnectionGeneration != _connectionGeneration ||
+                canceled.SessionGeneration != _sessionGeneration || nowMs >= canceled.ExpiresAtMs)
+            {
+                _canceledVoiceOpen = null;
+                return false;
+            }
+
+            if (canceled.SessionId is { } knownId) return hasSessionId && knownId == sessionId;
+
+            // With no ID from the original open, at most one response can be attributed to it.
+            // A legacy one-byte response cannot identify a new press with the same default ID.
+            _canceledVoiceOpen = hasSessionId ? canceled with { SessionId = sessionId } : null;
+            return true;
+        }
     }
 
     public Task<bool> StopVoiceSessionAsync() => StopVoiceSessionInternalAsync(null, null);
@@ -1480,7 +1506,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             {
                 AppLogger.Info("StopVoiceSession requested during Opening, cancelling opening session immediately", "BluetoothManager");
                 _sessionGeneration++;
-                _cancelOpenPending = true;
+                RememberCanceledVoiceOpen(_currentSessionId);
                 _activeOpeningOperationId++;
                 openTcs = _audioStartTcs;
                 _audioStartTcs = null;
@@ -2184,7 +2210,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             _smartToggle.Reset();
                             CancelSmartToggleReopenTimer();
                             rejectedGeneration = ++_sessionGeneration;
-                            _cancelOpenPending = true;
+                            RememberCanceledVoiceOpen(sessionId);
                             openTcs = _audioStartTcs;
                             _audioStartTcs = null;
                             _audioPlayer.Stop();
@@ -2242,17 +2268,21 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     // Xiaomi remotes can send AudioStart directly, without a HID
                     // voice key or StartSearch. Adopt that stream instead of closing it.
                     bool wasCancelledOrEnded = false;
+                    bool canceledOpen = false;
                     bool remoteInitiated = false;
                     int remoteSessionGen = 0;
 
                     lock (_stateLock)
                     {
                         if (capturedConnGen != _connectionGeneration || observedSessionGeneration != _sessionGeneration) return;
-                        bool isStaleDuplicateSession = _lastEndedSessionId.HasValue &&
-                            _lastEndedSessionId.Value == sessionId &&
-                            (Environment.TickCount64 - _lastEndedSessionTimeMs) < 500;
+                        long nowMs = Environment.TickCount64;
+                        bool hasSessionId = data.Length >= 4;
+                        bool isStaleDuplicateSession = hasSessionId && _lastEndedSessionId == sessionId &&
+                            (nowMs - _lastEndedSessionTimeMs) < 500;
+                        canceledOpen = _sessionState == BluetoothSessionState.Idle &&
+                            ShouldRejectCanceledOpen(sessionId, hasSessionId, nowMs);
 
-                        if (_cancelOpenPending || _sessionState == BluetoothSessionState.Draining ||
+                        if (canceledOpen || _sessionState == BluetoothSessionState.Draining ||
                             (_sessionState == BluetoothSessionState.Idle && (!IsReady || isStaleDuplicateSession)))
                         {
                             wasCancelledOrEnded = true;
@@ -2270,6 +2300,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             {
                                 _currentSessionId = sessionId;
                                 _lastEndedSessionId = null;
+                                _canceledVoiceOpen = null;
                                 _audioStopReceived = false;
                                 _sessionState = BluetoothSessionState.Opening;
                                 remoteSessionGen = ++_sessionGeneration;
@@ -2300,7 +2331,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
                     if (wasCancelledOrEnded)
                     {
-                        AppLogger.Info($"AudioStart received while state={_sessionState}/cancelPending={_cancelOpenPending}, sending close", "BluetoothManager");
+                        AppLogger.Info($"AudioStart received while state={_sessionState}/cancelPending={canceledOpen}, sending close", "BluetoothManager");
                         _ = SendClosePacketAsync(sessionId, capturedConnGen, observedSessionGeneration);
                     }
                     else if (remoteInitiated)
@@ -2314,7 +2345,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                 {
                                     return;
                                 }
-                                if (_cancelOpenPending || _sessionState != BluetoothSessionState.Opening)
+                                if (_sessionState != BluetoothSessionState.Opening)
                                 {
                                     _audioPlayer.Stop();
                                     _sessionState = BluetoothSessionState.Idle;
@@ -2456,7 +2487,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     stopObservedSessionGeneration = _sessionGeneration;
                     if (_sessionState == BluetoothSessionState.Idle)
                     {
-                        _cancelOpenPending = false;
+                        _canceledVoiceOpen = null;
                         if (_smartToggle.IsActive)
                         {
                             _smartToggle.Reset();
@@ -2473,7 +2504,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                     if (stopObservedState is BluetoothSessionState.Streaming or BluetoothSessionState.Opening &&
                         IsSmartToggleEligible() && _smartToggle.IsActive)
                     {
-                        if (_smartToggle.TryBeginReopenOnPhysicalStop(isRemotePhysicalStop, _cancelOpenPending,
+                        if (_smartToggle.TryBeginReopenOnPhysicalStop(isRemotePhysicalStop, _canceledVoiceOpen.HasValue,
                             Environment.TickCount64, out ulong generation, out var phaseBeforeStop,
                             ConnectedDeviceInformation?.ProductVersion))
                         {
@@ -2540,7 +2571,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             _audioStartTcs = null;
 
             _sessionState = BluetoothSessionState.Idle;
-            _cancelOpenPending = false;
+            _canceledVoiceOpen = null;
             StopKeepaliveTimer();
             StopSessionWatchdogTimer();
             _smartToggle.Reset();

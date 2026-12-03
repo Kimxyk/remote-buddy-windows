@@ -400,6 +400,32 @@ public class G9N9NSmartToggleTests
     }
 
     [Fact]
+    public async Task WinRtBluetoothManager_CanceledOpenRejectsOnlyOriginalResponseWithoutAudioStop()
+    {
+        using var manager = new WinRtBluetoothManager();
+        manager.SetSessionStateForTest(BluetoothSessionState.Opening);
+        Assert.True(await manager.StopVoiceSessionAsync());
+        long now = Environment.TickCount64;
+
+        Assert.True(manager.ShouldRejectCanceledOpen(104, hasSessionId: true, now));
+        Assert.False(manager.ShouldRejectCanceledOpen(105, hasSessionId: true, now));
+        Assert.True(manager.ShouldRejectCanceledOpen(104, hasSessionId: true, now));
+        Assert.False(manager.ShouldRejectCanceledOpen(104, hasSessionId: true, now + 3000));
+    }
+
+    [Fact]
+    public async Task WinRtBluetoothManager_CanceledOneByteOpenDoesNotRejectAnotherPress()
+    {
+        using var manager = new WinRtBluetoothManager();
+        manager.SetSessionStateForTest(BluetoothSessionState.Opening);
+        Assert.True(await manager.StopVoiceSessionAsync());
+        long now = Environment.TickCount64;
+
+        Assert.True(manager.ShouldRejectCanceledOpen(0, hasSessionId: false, now));
+        Assert.False(manager.ShouldRejectCanceledOpen(0, hasSessionId: false, now));
+    }
+
+    [Fact]
     public async Task WinRtBluetoothManager_CancelOpening_DistinguishesMissingSessionIdFromSessionIdZero()
     {
         if (!OperatingSystem.IsWindows()) return;

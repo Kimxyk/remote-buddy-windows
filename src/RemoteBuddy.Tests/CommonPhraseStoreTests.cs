@@ -150,6 +150,11 @@ public sealed class CommonPhraseStoreTests : IDisposable
             store = new CommonPhraseStore(path);
             vm = new CommonPhrasesViewModel(store, () => null, () => { });
             Assert.True(vm.IsArchiveReadBlocked);
+            Assert.NotNull(vm.SelectedPhraseId);
+            Assert.False(vm.CanDelete);
+            string statusBeforeDelete = vm.StatusMessage;
+            vm.DeletePhrase();
+            Assert.Equal(statusBeforeDelete, vm.StatusMessage);
             Assert.Throws<IOException>(() => store.Move("builtin-1", 1));
             Assert.False(store.RetryRead());
         }

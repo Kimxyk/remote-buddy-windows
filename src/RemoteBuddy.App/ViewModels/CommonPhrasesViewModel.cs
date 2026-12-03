@@ -269,10 +269,10 @@ public partial class CommonPhrasesViewModel : ObservableObject
     [RelayCommand]
     public void DeletePhrase()
     {
-        if (string.IsNullOrEmpty(SelectedPhraseId)) return;
+        if (!CanDelete) return;
         try
         {
-            _store.Delete(SelectedPhraseId);
+            _store.Delete(SelectedPhraseId!);
             LoadIntoEditor(_store.Archive.Entries.FirstOrDefault());
             SetStatus("已删除。", isError: false);
             Refresh();

@@ -2101,6 +2101,26 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         ProcessControlPacket(data, capturedConnGen, capturedAudioGen, defaultCodec);
     }
 
+    /// <summary>
+    /// Dumps an inbound ATVV control packet. The remote repeats AudioSync (0x0A) every
+    /// ~300 ms while streaming and re-sends AudioStop (0x00) after most physical button
+    /// presses (including once the session is already idle), so dumping those two at INFO
+    /// drowned out the meaningful lines. Their state changes are logged by the handlers in
+    /// <see cref="ProcessControlPacketCore"/>; the raw bytes stay at DEBUG, which release
+    /// builds filter out.
+    /// </summary>
+    private static void LogControlPacketIn(byte opcode, byte[] data)
+    {
+        string line = $"ATVV control in: opcode=0x{opcode:X2}, bytes={Convert.ToHexString(data)}";
+        if (opcode is ATVVProtocol.OpcodeAudioSync or ATVVProtocol.OpcodeAudioStop)
+        {
+            AppLogger.Debug(line, "BluetoothManager");
+            return;
+        }
+
+        AppLogger.Info(line, "BluetoothManager");
+    }
+
     private void ProcessControlPacket(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
     {
         try
@@ -2116,7 +2136,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void ProcessControlPacketCore(byte[] data, int capturedConnGen, int capturedAudioGen, byte defaultCodec)
     {
         byte opcode = data[0];
-        AppLogger.Info($"ATVV control in: opcode=0x{opcode:X2}, bytes={Convert.ToHexString(data)}", "BluetoothManager");
+        LogControlPacketIn(opcode, data);
         switch (opcode)
         {
             case ATVVProtocol.OpcodeCapabilitiesResp: // 0x0B
@@ -2429,7 +2449,9 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                             _smartToggle.Reset();
                             CancelSmartToggleReopenTimer();
                         }
-                        AppLogger.Info($"ATVV AudioStop received: Reason={stopReasonText}, State={stopObservedState}, SessionId={(stopObservedSessionId.HasValue ? stopObservedSessionId.Value.ToString() : "none")}", "BluetoothManager");
+                        // The remote re-sends AudioStop for an already finished session and after
+                        // ordinary button presses; nothing changes state here, so keep it at DEBUG.
+                        AppLogger.Debug($"ATVV AudioStop received while idle: Reason={stopReasonText}, State={stopObservedState}, SessionId={(stopObservedSessionId.HasValue ? stopObservedSessionId.Value.ToString() : "none")}", "BluetoothManager");
                         return;
                     }
                     _audioStopReceived = true;
@@ -2482,7 +2504,6 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
 
     private void Disconnect(string? disconnectReason, BluetoothLEDevice? expectedDevice = null)
     {
-        AppLogger.Info("Disconnect initiated: cleaning up Bluetooth connection and audio resources", "BluetoothManager");
         bool hadConnection = false;
         ulong disconnectedAddress = 0;
 
@@ -2572,6 +2593,18 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             ConnectedEtwAttributeFilter = default;
             _capabilitiesTcs?.TrySetCanceled();
             _audioStopTcs?.TrySetCanceled();
+        }
+
+        // ConnectAsync resets the manager through this method before every attempt, so an
+        // unconditional "Disconnect initiated" line made a fresh connect look like a dropped
+        // link. Only report a teardown when there was something to tear down.
+        if (hadConnection)
+        {
+            AppLogger.Info($"Disconnect initiated: cleaning up Bluetooth connection and audio resources (addr=0x{disconnectedAddress:X12})", "BluetoothManager");
+        }
+        else
+        {
+            AppLogger.Debug("Disconnect called with no active connection; nothing to tear down", "BluetoothManager");
         }
 
         try { ctsToCancel?.Cancel(); } catch { }

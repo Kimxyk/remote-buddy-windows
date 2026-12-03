@@ -284,19 +284,23 @@ public partial class CommonPhrasesViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void MoveUp()
-    {
-        if (string.IsNullOrEmpty(SelectedPhraseId)) return;
-        _store.Move(SelectedPhraseId, -1);
-        SetStatus("已保存。", isError: false);
-    }
+    public void MoveUp() => MoveSelectedPhrase(-1);
 
     [RelayCommand]
-    public void MoveDown()
+    public void MoveDown() => MoveSelectedPhrase(1);
+
+    private void MoveSelectedPhrase(int offset)
     {
-        if (string.IsNullOrEmpty(SelectedPhraseId)) return;
-        _store.Move(SelectedPhraseId, 1);
-        SetStatus("已保存。", isError: false);
+        if (!CanUseArchive || string.IsNullOrEmpty(SelectedPhraseId)) return;
+        try
+        {
+            _store.Move(SelectedPhraseId, offset);
+            SetStatus("已保存。", isError: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("无法保存常用语顺序，请检查文件位置和写入权限后重试。", isError: true);
+        }
     }
 
     public bool TryImportJson(string json)

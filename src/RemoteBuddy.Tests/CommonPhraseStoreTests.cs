@@ -162,6 +162,30 @@ public sealed class CommonPhraseStoreTests : IDisposable
     }
 
     [Fact]
+    public void ReorderWriteFailurePreservesOrderAndEditorState()
+    {
+        string path = Path.Combine(_tempDir, "phrases.json");
+        var store = new CommonPhraseStore(path);
+        var vm = new CommonPhrasesViewModel(store, () => null, () => { });
+        var originalOrder = store.Archive.Entries.Select(phrase => phrase.Id).ToArray();
+        string? originalSelection = vm.SelectedPhraseId;
+        vm.EditText = "尚未保存的编辑";
+        Directory.CreateDirectory(path);
+
+        vm.MoveDownCommand.Execute(null);
+
+        Assert.Equal(originalOrder, store.Archive.Entries.Select(phrase => phrase.Id));
+        Assert.Equal(originalSelection, vm.SelectedPhraseId);
+        Assert.Equal("尚未保存的编辑", vm.EditText);
+        Assert.True(vm.IsStatusError);
+
+        Directory.Delete(path);
+        vm.MoveDownCommand.Execute(null);
+        Assert.Equal(originalSelection, store.Archive.Entries[1].Id);
+        Assert.False(vm.IsStatusError);
+    }
+
+    [Fact]
     public void Routing_ClaimsInsertAndExitButtons_AndConsumesHeldReleases()
     {
         var routing = new CommonPhraseRouting();

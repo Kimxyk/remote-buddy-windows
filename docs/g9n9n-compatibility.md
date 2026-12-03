@@ -15,7 +15,7 @@
 | **G9N9N — 8 字节索引批次 (`0x0110`)** | `18D1:9450`（ATT 句柄 `0x0029`） | BLE GATT ATVV（`0x08 -> MIC_OPEN -> 0x04`） | BthPort ETW 解析 8 字节索引 `[code, 0..0]`（命中 `0x0029` 后自动锁定） | **已在 Windows 11 真机验证** |
 | **G9N9N — 规范 Report 1 两字节/三字节批次 (`0x0110 / FW 26.2`)** | `18D1:9450`，`HID 0x0110` / 固件 `26.2` | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节索引 `[code, slot2]` 与含 ID 3 字节 `[0x01, code, slot2]`（均解码首键 `code`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
 | **G9N9N — 1 字节短包批次 (`A0 / FW 26.7` 含 `26.7-JP`, `0x0110 / FW 26.0`)** | `18D1:9450`，硬件 `PVT/MP`，如句柄 `0x0046` | 同上 ATVV 语音链路（`ATT MTU 247`） | BthPort ETW 直接解析 1 字节索引 `[code]` 与 `[0x00]` 松开（以及 2 字节 `[c1, c2]`，解码首键 `c1`） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
-| **G9N9N — `HID 0x011B` Report 2 批次** | `18D1:9450`，`HID 0x011B` | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节/3 字节小端 Consumer Usage（及含 ID `0x02` 3 字节） | 协议实现并通过单元测试，**对应批次 Windows 真机验收待补** |
+| **G9N9N — `HID 0x011B` Report 2 批次** | `18D1:9450`，`HID 0x011B`（DIS `HID_MOUSE`，固件 `0.0.1`，见 [#344](https://github.com/zfdang/remote-buddy/issues/344)） | 同上 ATVV 语音链路 | BthPort ETW 解析 2 字节/3 字节小端 Consumer Usage（及含 ID `0x02` 3 字节） | **已在 Windows 11 真机验证**（按键映射 + 语音链路，报文见下文） |
 | **Google `GY3LE`** | 同系候选名称识别 | BLE GATT ATVV | 按 G9N9N 同系列规则解析 | **Windows 真机验收待补** |
 | **T1-Remote** | VID `620A` / PID `0407` | BLE GATT ATVV（16 kHz / 8 kHz 等） | Raw Input / 直接 HID / ETW | **Windows 真机验收待补** |
 
@@ -28,7 +28,7 @@
 1. **`A0 / 固件 26.7` 短报告批次（及现象一致的 `0x0110 / 26.0 CR PVT/MP`）**：HID 描述符声明 Report 1 含两个 8 位槽位（不含 ID 应为 2 字节），但单按和松开只在 ATT 线上发 **1 字节**（如上 `03`、松开 `00`，句柄 `0x0046`）；仅双键同时按下才凑齐 2 字节。
 2. **`HID 0x011B` Report 2 批次**：使用 Report ID `2` 的 16-bit 小端 Consumer Usage 编码，描述符声明不含 ID 3 字节，但固件实际仅发送 **2 字节**（如上 `42 00`、松开 `00 00`）。
 
-`0x011B` 的智能切换模式兼容固件延迟上报语音键短按的情况。若遥控器在按下后 `1.0–1.5 秒`主动发送 `AUDIO_STOP`，且本次按压未收到音频包，则尝试重开麦克风进入免提。该批次的 Windows 真机验收待补。
+`0x011B` 的智能切换模式兼容固件延迟上报语音键短按的情况。若遥控器在按下后 `1.0–1.5 秒`主动发送 `AUDIO_STOP`，且本次按压未收到音频包，则尝试重开麦克风进入免提。该批次已在 Windows 11 真机验证，可正常工作。
 3. **`0x0110 / 固件 26.2`（或 Windows 8 字节批次）**：发送与描述符匹配的完整 2 字节索引 `XX 00`（带 Report ID 为 `01 XX 00`）或 8 字节 `[XX, 0..0]`。
 
 在 macOS 上，`BTLEServer`（或系统 HID 驱动）会对所有报告严格校验“实际字节数是否等于描述符声明长度”，长度不符会在送达应用层的 `IOHID` 之前被静默丢弃。
@@ -57,6 +57,36 @@
 - **两个常见 Windows 枚举误判**：
   1. **`0x1812` 显示 0 特征**：由 Windows HOGP 驱动独占所致，第三方枚举返回空或 `AccessDenied` 属正常现象，不代表设备没有 HID；Remote Buddy 仅读取服务级 `StartHandle` 计算 `hidRange`，不依赖枚举 `0x1812` 内部特征。
   2. **`AB5E0001` 枚举 0 特征或全服务为空**：常见原因是 Windows 蓝牙绑定/GATT 缓存损坏（重新配对可恢复，应用亦会在缓存失败时自动以 `BluetoothCacheMode.Uncached` 重试）、另一程序占用该服务，或遥控器处于休眠/断链状态。
+
+### Windows 11（26300）`HID 0x011B` / 固件 `0.0.1` 真机验证记录
+
+用户随 [#344](https://github.com/zfdang/remote-buddy/issues/344) 提供的完整 `app.log`（应用版本 `v26-12-03.277`，设备 `GoogleG9N9N/hid_mouse`，固件 `0.0.1`）确认该批次按键与语音均正常工作。
+
+**普通按键实测报文**（与第三节码表一致）：
+
+```text
+ETW button: Back Down protocol=GoogleG9N9N acl=0x0800 attr=0x002B opcode=0x1B len=2 format=ConsumerUsage2Byte report=2402
+ETW button: Back Up   protocol=GoogleG9N9N acl=0x0800 attr=0x002B opcode=0x1B len=2 format=Release2Byte       report=0000
+  → Mapped preset shortcut button=Back shortcut='Escape' sent=True
+ETW button: Ok   Down protocol=GoogleG9N9N acl=0x0800 attr=0x002B opcode=0x1B len=2 format=ConsumerUsage2Byte report=4100
+ETW button: Ok   Up   protocol=GoogleG9N9N acl=0x0800 attr=0x002B opcode=0x1B len=2 format=Release2Byte       report=0000
+  → Mapped preset shortcut button=Ok shortcut='Enter' sent=True
+```
+
+`report=2402` / `4100` 即码表中的 `24 02`（Back，`0x0224`）与 `41 00`（Ok，`0x0041`），松开为 `0000`。300 条日志均为 INFO，无 ERROR/WARN。
+
+**语音链路**（13 个完整会话，SessionId 36–48）：
+
+```text
+ATVV packet AudioStart (0x04): Interaction=0x03, Codec=0x02, SessionId=36
+Accepted remote-initiated voice session 36. State -> Streaming
+USB/IP voice shortcut start: Tool=DoubaoInput/WeChatInput, Mode=HoldToTalk, Success=True
+ATVV AudioStop received: Reason=0x02 / 0x00
+Voice session closed and audio stopped. State -> Idle
+USB/IP voice shortcut end: Success=True
+```
+
+DoubaoInput（`RAlt`）与 WeChatInput（`Ctrl+F5`）两种工具均发射成功，向导转写验证也收到了音频信号。
 
 ---
 

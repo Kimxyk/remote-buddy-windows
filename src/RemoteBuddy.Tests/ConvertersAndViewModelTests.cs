@@ -31,6 +31,7 @@ public class ConvertersAndViewModelTests
         public RemoteDeviceInformation? ConnectedDeviceInformation { get; private set; }
         public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
         public bool ConnectResult { get; set; } = true;
+        public int BatteryLevel { get; private set; } = -1;
         public Dictionary<ulong, (float Gain, G9N9NVoiceButtonMode Mode)> VoiceSettings { get; } = [];
 
         public void SetDeviceVoiceSettings(RemoteDevice device)
@@ -44,6 +45,7 @@ public class ConvertersAndViewModelTests
         public event Action<RemoteDevice>? DeviceDiscovered;
         public event Action<ulong, bool, string>? ConnectionStatusChanged;
         public event Action<ulong>? ConnectedDeviceInformationChanged;
+        public event Action<ulong>? BatteryLevelChanged;
         public event Action<ulong, float>? AudioLevelChanged;
         public event Action<ulong>? VoiceButtonPressed;
         public event Action<ulong>? VoiceSessionStarted;
@@ -58,6 +60,13 @@ public class ConvertersAndViewModelTests
             ConnectedDeviceInformationChanged?.Invoke(information?.BluetoothAddress ?? ConnectedDeviceAddress);
         }
         public void RaiseVoiceButtonPressed(ulong address = 0) => VoiceButtonPressed?.Invoke(address);
+        public void RaiseBatteryLevelChanged(int level, ulong address = 0)
+        {
+            BatteryLevel = address == ConnectedDeviceAddress ? level : BatteryLevel;
+            BatteryLevelChanged?.Invoke(address != 0 ? address : ConnectedDeviceAddress);
+        }
+        public int GetBatteryLevel(ulong address) =>
+            address != 0 && address == ConnectedDeviceAddress ? BatteryLevel : -1;
         public void RaiseVoiceSessionStarted(ulong address = 0) => VoiceSessionStarted?.Invoke(address);
         public void RaiseVoiceSessionEnded(ulong address = 0) => VoiceSessionEnded?.Invoke(address);
         public void RaiseAudioLevel(float level) => AudioLevelChanged?.Invoke(0, level);
@@ -191,6 +200,34 @@ public class ConvertersAndViewModelTests
         Assert.Equal(readings, second.HardwareInformation);
         bluetooth.SetConnectedDeviceInformation(null);
         Assert.Null(second.HardwareInformation);
+    }
+
+    [Fact]
+    public void DevicesViewModel_TracksBatteryLevelPerRemote_AndClearsOnDisconnect()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-device-battery-{Guid.NewGuid():N}.json"));
+        var first = new RemoteDevice { Id = "first", BluetoothAddress = 1, Name = "Chromecast Remote" };
+        var second = new RemoteDevice { Id = "second", BluetoothAddress = 2, Name = "Chromecast Remote" };
+        config.Current.Devices.AddRange([first, second]);
+        var bluetooth = new DummyBluetoothManager();
+        using var vm = new DevicesViewModel(config, bluetooth);
+
+        Assert.Equal(-1, first.BatteryLevel);
+        Assert.Equal(-1, second.BatteryLevel);
+
+        bluetooth.IsConnected = true;
+        bluetooth.ConnectedDeviceAddress = second.BluetoothAddress;
+        bluetooth.RaiseBatteryLevelChanged(87, second.BluetoothAddress);
+
+        Assert.Equal(-1, first.BatteryLevel);
+        Assert.Equal(87, second.BatteryLevel);
+
+        bluetooth.RaiseBatteryLevelChanged(84, second.BluetoothAddress);
+        Assert.Equal(84, second.BatteryLevel);
+
+        bluetooth.Disconnect();
+        bluetooth.RaiseConnectionStatusChanged(false, second.Name, second.BluetoothAddress);
+        Assert.Equal(-1, second.BatteryLevel);
     }
 
     [Fact]

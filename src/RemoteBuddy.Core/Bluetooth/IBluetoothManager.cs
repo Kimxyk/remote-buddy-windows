@@ -38,6 +38,7 @@ public interface IBluetoothManager : IDisposable
     event Action<RemoteDevice>? DeviceDiscovered;
     event Action<ulong, bool, string>? ConnectionStatusChanged;
     event Action<ulong>? ConnectedDeviceInformationChanged;
+    event Action<ulong>? BatteryLevelChanged { add { } remove { } }
     event Action<ulong, float>? AudioLevelChanged;
     event Action<ulong>? VoiceButtonPressed;
     event Action<ulong>? VoiceSessionStarted;
@@ -61,6 +62,8 @@ public interface IBluetoothManager : IDisposable
     bool IsDeviceReady(ulong address) => IsReady && IsConnected && address != 0 && address == ConnectedDeviceAddress;
     Guid? GetDeviceContainerId(ulong address) => address == ConnectedDeviceAddress ? ConnectedDeviceContainerId : null;
     RemoteDeviceInformation? GetDeviceInformation(ulong address) => ConnectedDeviceInformation?.BluetoothAddress == address ? ConnectedDeviceInformation : null;
+    // -1 means the remote has not reported a battery level on the current connection.
+    int GetBatteryLevel(ulong address) => -1;
     void SetDeviceVoiceSettings(RemoteDevice device)
     {
         if (device.BluetoothAddress != ConnectedDeviceAddress) return;

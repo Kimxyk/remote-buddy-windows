@@ -14,6 +14,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
         WinRtBluetoothManager Remote,
         Action<ulong, bool, string> ConnectionStatusHandler,
         Action<ulong> DeviceInfoHandler,
+        Action<ulong> BatteryHandler,
         Action<ulong, float> AudioLevelHandler,
         Action<ulong> VoiceButtonHandler,
         Action<ulong> VoiceStartedHandler,
@@ -100,6 +101,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public bool IsDeviceReady(ulong address) => _remotes.GetValueOrDefault(address)?.Remote is { IsReady: true, IsConnected: true };
     public Guid? GetDeviceContainerId(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ConnectedDeviceContainerId;
     public RemoteDeviceInformation? GetDeviceInformation(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ConnectedDeviceInformation;
+    public int GetBatteryLevel(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.GetBatteryLevel(address) ?? -1;
     public void SetDeviceVoiceSettings(RemoteDevice device)
     {
         if (device.BluetoothAddress == 0 || Volatile.Read(ref _disposed) != 0) return;
@@ -118,6 +120,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public event Action<RemoteDevice>? DeviceDiscovered;
     public event Action<ulong, bool, string>? ConnectionStatusChanged;
     public event Action<ulong>? ConnectedDeviceInformationChanged;
+    public event Action<ulong>? BatteryLevelChanged;
     public event Action<ulong, float>? AudioLevelChanged;
     public event Action<ulong>? VoiceButtonPressed;
     public event Action<ulong>? VoiceSessionStarted;
@@ -157,6 +160,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
                 ConnectionStatusChanged?.Invoke(effective, connected, message);
             };
             Action<ulong> infoHandler = addr => ConnectedDeviceInformationChanged?.Invoke(addr != 0 ? addr : address);
+            Action<ulong> batteryHandler = addr => BatteryLevelChanged?.Invoke(addr != 0 ? addr : address);
             Action<ulong, float> levelHandler = (addr, level) =>
             {
                 if (_voice.Owner == remote) AudioLevelChanged?.Invoke(addr != 0 ? addr : address, level);
@@ -168,6 +172,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
 
             remote.ConnectionStatusChanged += connHandler;
             remote.ConnectedDeviceInformationChanged += infoHandler;
+            remote.BatteryLevelChanged += batteryHandler;
             remote.AudioLevelChanged += levelHandler;
             remote.VoiceButtonPressed += buttonHandler;
             remote.VoiceSessionStarted += startedHandler;
@@ -175,7 +180,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
             remote.AudioOutputFailed += audioFailedHandler;
 
             _remotes[address] = new ManagedRemote(
-                remote, connHandler, infoHandler, levelHandler,
+                remote, connHandler, infoHandler, batteryHandler, levelHandler,
                 buttonHandler, startedHandler, endedHandler, audioFailedHandler);
             return remote;
         }
@@ -191,6 +196,7 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
         {
             entry.Remote.ConnectionStatusChanged -= entry.ConnectionStatusHandler;
             entry.Remote.ConnectedDeviceInformationChanged -= entry.DeviceInfoHandler;
+            entry.Remote.BatteryLevelChanged -= entry.BatteryHandler;
             entry.Remote.AudioLevelChanged -= entry.AudioLevelHandler;
             entry.Remote.VoiceButtonPressed -= entry.VoiceButtonHandler;
             entry.Remote.VoiceSessionStarted -= entry.VoiceStartedHandler;

@@ -140,6 +140,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         };
         _bt.ConnectionStatusChanged += _onConnectionChanged;
         _bt.ConnectedDeviceInformationChanged += OnConnectedDeviceInformationChanged;
+        _bt.BatteryLevelChanged += OnBatteryLevelChanged;
         RefreshHardwareDetails();
     }
 
@@ -204,11 +205,24 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void OnBatteryLevelChanged(ulong address)
+    {
+        if (App.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(RefreshHardwareDetails);
+        }
+        else
+        {
+            RefreshHardwareDetails();
+        }
+    }
+
     private void RefreshHardwareDetails()
     {
         foreach (var device in DiscoveredDevices)
         {
             ulong address = device.BluetoothAddress;
+            device.BatteryLevel = _bt.GetBatteryLevel(address);
             var bluetooth = _bt.GetDeviceInformation(address);
             if (address == 0 || bluetooth is { PnpId: not null, ProductVersion: not null })
             {
@@ -296,6 +310,7 @@ public partial class DevicesViewModel : ObservableObject, IDisposable
         _bt.DeviceDiscovered -= _onDeviceDiscovered;
         _bt.ConnectionStatusChanged -= _onConnectionChanged;
         _bt.ConnectedDeviceInformationChanged -= OnConnectedDeviceInformationChanged;
+        _bt.BatteryLevelChanged -= OnBatteryLevelChanged;
         foreach (var dev in DiscoveredDevices)
         {
             dev.PropertyChanged -= OnDevicePropertyChanged;

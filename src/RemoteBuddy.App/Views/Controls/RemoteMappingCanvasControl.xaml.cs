@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using RemoteBuddy.App.Resources;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using RemoteBuddy.App.ViewModels;
@@ -17,22 +18,25 @@ public partial class RemoteMappingCanvasControl : UserControl
 {
     private const double CardHeight = 68;
 
-    private static readonly Brush CardDefaultBg = Freeze(Color.FromRgb(0x27, 0x29, 0x2E));
-    private static readonly Brush CardSelectedBg = Freeze(Color.FromArgb(0x28, 0x00, 0x7A, 0xCC));
-    private static readonly Brush CardActiveBg = Freeze(Color.FromArgb(0x30, 0xFF, 0x9F, 0x43));
-    private static readonly Brush CardDefaultBorder = Freeze(Color.FromRgb(0x3D, 0x41, 0x49));
-    private static readonly Brush CardSelectedBorder = Freeze(Color.FromRgb(0x33, 0x99, 0xFF));
-    private static readonly Brush CardActiveBorder = Freeze(Color.FromRgb(0xFF, 0x9F, 0x43));
-    private static readonly Brush ChipDefaultBg = Freeze(Color.FromRgb(0x1D, 0x1F, 0x24));
-    private static readonly Brush ChipSelectedBg = Freeze(Color.FromArgb(0x38, 0x00, 0x7A, 0xCC));
-    private static readonly Brush ChipSelectedBorder = Freeze(Color.FromRgb(0x4D, 0xA6, 0xFF));
-    private static readonly Brush LineDefaultBrush = Freeze(Color.FromArgb(0x88, 0x8A, 0x92, 0xA0));
-    private static readonly Brush LineSelectedBrush = Freeze(Color.FromRgb(0x33, 0x99, 0xFF));
-    private static readonly Brush AnchorActiveBrush = Freeze(Color.FromRgb(0xFF, 0x9F, 0x43));
-    private static readonly Brush PrimaryText = Freeze(Color.FromRgb(0xFF, 0xFF, 0xFF));
-    private static readonly Brush SecondaryText = Freeze(Color.FromRgb(0xA6, 0xAD, 0xB9));
-    private static readonly Brush VoiceBadgeBg = Freeze(Color.FromArgb(0x2A, 0x8A, 0x92, 0xA0));
-    private static readonly Brush VoiceBadgeActiveBg = Freeze(Color.FromArgb(0x35, 0xFF, 0x9F, 0x43));
+    private static Brush CardDefaultBg => UiTheme.Brush("#27292E");
+    private static Brush CardSelectedBg => UiTheme.Brush("#28007ACC");
+    private static Brush CardActiveBg => UiTheme.Brush("#30FF9F43");
+    private static Brush CardDefaultBorder => UiTheme.Brush("#3D4149");
+    private static Brush CardSelectedBorder => UiTheme.Brush("#3399FF");
+    private static Brush CardActiveBorder => UiTheme.Brush("#FF9F43");
+    private static Brush ChipDefaultBg => UiTheme.Brush("#1D1F24");
+    private static Brush ChipSelectedBg => UiTheme.Brush("#38007ACC");
+    private static Brush ChipSelectedBorder => UiTheme.Brush("#4DA6FF");
+    private static Brush LineDefaultBrush => UiTheme.Brush("#888A92A0");
+    private static Brush LineSelectedBrush => UiTheme.Brush("#3399FF");
+    private static Brush AnchorActiveBrush => UiTheme.Brush("#FF9F43");
+    private static Brush PrimaryText => UiTheme.Brush("#FFFFFF");
+    private static Brush SecondaryText => UiTheme.Brush("#A6ADB9");
+    private static Brush VoiceBadgeBg => UiTheme.Brush("#2A8A92A0");
+    private static Brush VoiceBadgeActiveBg => UiTheme.Brush("#35FF9F43");
+
+    private static Brush AppOverrideBorder => UiTheme.Brush("#AB94FF");
+    private static Brush AppOverrideBackground => UiTheme.Brush("#372951");
 
     private MappingViewModel? _vm;
 
@@ -42,13 +46,6 @@ public partial class RemoteMappingCanvasControl : UserControl
         DataContextChanged += OnDataContextChanged;
         SizeChanged += (_, _) => RebuildCanvas();
         Loaded += (_, _) => RebuildCanvas();
-    }
-
-    private static SolidColorBrush Freeze(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -208,15 +205,18 @@ public partial class RemoteMappingCanvasControl : UserControl
 
     private Border BuildButtonCard(RemoteButton button, double width, bool selected, bool active)
     {
+        var changed = Enum.GetValues<ButtonTrigger>()
+            .Where(trigger => _vm?.DiffersFromDefaultMapping(button, trigger) == true).ToHashSet();
+        bool hasOverride = changed.Count > 0;
         var border = new Border
         {
             Width = width,
             Height = CardHeight,
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(9, 6, 9, 6),
-            Background = active ? CardActiveBg : (selected ? CardSelectedBg : CardDefaultBg),
-            BorderBrush = active ? CardActiveBorder : (selected ? CardSelectedBorder : CardDefaultBorder),
-            BorderThickness = new Thickness(active || selected ? 1.5 : 1),
+            Background = active ? CardActiveBg : selected ? CardSelectedBg : hasOverride ? AppOverrideBackground : CardDefaultBg,
+            BorderBrush = active ? CardActiveBorder : selected ? CardSelectedBorder : hasOverride ? AppOverrideBorder : CardDefaultBorder,
+            BorderThickness = new Thickness(active || selected || hasOverride ? 1.5 : 1),
             Cursor = Cursors.Hand
         };
         border.MouseLeftButtonDown += (_, _) => _vm?.SelectButton(button);
@@ -231,6 +231,17 @@ public partial class RemoteMappingCanvasControl : UserControl
             Width = 18,
             VerticalAlignment = VerticalAlignment.Center
         });
+        if (hasOverride)
+        {
+            var marker = new Ellipse
+            {
+                Width = 7, Height = 7, Margin = new Thickness(5, 0, 2, 0),
+                Fill = AppOverrideBorder, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "此按键的应用映射与默认映射不同"
+            };
+            DockPanel.SetDock(marker, Dock.Right);
+            header.Children.Add(marker);
+        }
         header.Children.Add(new TextBlock
         {
             Text = MappingItemViewModel.GetButtonDisplayName(button),
@@ -265,11 +276,12 @@ public partial class RemoteMappingCanvasControl : UserControl
             var chipBtn = new Button
             {
                 Padding = new Thickness(4, 3, 4, 3),
-                Background = isEditingThis ? ChipSelectedBg : ChipDefaultBg,
+                Background = isEditingThis ? ChipSelectedBg : changed.Contains(trigger) ? AppOverrideBackground : ChipDefaultBg,
                 BorderBrush = isEditingThis ? ChipSelectedBorder : Brushes.Transparent,
                 BorderThickness = new Thickness(isEditingThis ? 1 : 0),
                 Cursor = Cursors.Hand,
-                ToolTip = $"{MappingItemViewModel.GetButtonDisplayName(button)} · {title}\n{detailed}"
+                ToolTip = $"{MappingItemViewModel.GetButtonDisplayName(button)} · {title}\n{detailed}" +
+                    (changed.Contains(trigger) ? "\n与默认映射不同" : string.Empty)
             };
             chipBtn.Click += (_, e) =>
             {
@@ -290,7 +302,7 @@ public partial class RemoteMappingCanvasControl : UserControl
                 Text = summary,
                 FontSize = 11,
                 FontWeight = trigger == ButtonTrigger.SingleClick ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = summary == "未设置" ? SecondaryText : PrimaryText,
+                Foreground = changed.Contains(trigger) ? AppOverrideBorder : summary == "未设置" ? SecondaryText : PrimaryText,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 MaxWidth = Math.Max(40, (width - 36) / 3.0),
                 HorizontalAlignment = HorizontalAlignment.Center

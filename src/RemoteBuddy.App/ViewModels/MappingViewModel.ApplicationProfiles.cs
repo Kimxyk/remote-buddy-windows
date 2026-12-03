@@ -15,7 +15,10 @@ public sealed record MappingApplicationScope(string Label, ApplicationButtonProf
 
 public partial class MappingViewModel
 {
-    public ObservableCollection<MappingApplicationScope> ApplicationScopes { get; } = new();
+    // Replaced as a whole (not Clear/Add) so the ComboBox TwoWay SelectedItem
+    // binding never observes an empty intermediate collection.
+    [ObservableProperty]
+    private ObservableCollection<MappingApplicationScope> _applicationScopes = new();
 
     [ObservableProperty]
     private ObservableCollection<InstalledApplication> _availableApplications = new();
@@ -85,6 +88,21 @@ public partial class MappingViewModel
     private bool _refreshingApplicationScopes;
     private ApplicationButtonProfile? ActiveApplicationProfile => SelectedApplicationScope?.Profile;
     public bool IsApplicationMapping => ActiveApplicationProfile != null;
+
+    internal bool DiffersFromDefaultMapping(RemoteButton button, ButtonTrigger trigger)
+    {
+        if (SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile ||
+            IsNativeKeyboardPassthrough(button)) return false;
+
+        var inherited = device.Mappings?.FirstOrDefault(mapping => mapping.Button == button)
+            ?? new ButtonMapping { Button = button };
+        var resolved = profile.Resolve(inherited);
+        var action = resolved.GetEffectiveAction(trigger);
+        var baseAction = inherited.GetEffectiveAction(trigger);
+        return !action.Equals(baseAction) ||
+            (action.Action == ButtonAction.RepeatSingleClick &&
+             !resolved.GetEffectiveAction(ButtonTrigger.SingleClick).Equals(inherited.GetEffectiveAction(ButtonTrigger.SingleClick)));
+    }
     public string RestoreEditingActionLabel => IsApplicationMapping ? "继承通用动作" : "恢复此项默认";
     public string? ApplicationMappingPath => ActiveApplicationProfile?.ExecutablePath;
 
@@ -93,10 +111,6 @@ public partial class MappingViewModel
         : string.IsNullOrEmpty(profile.PackageFamilyName)
             ? profile.ExecutablePath
             : $"{profile.ExecutablePath}\nPackageFamilyName: {profile.PackageFamilyName}";
-    public bool CanApplyBrowserMapping => SelectedDevice?.ModelType == RemoteModelType.GoogleG9N9N &&
-        (string.Equals(Path.GetFileName(ApplicationMappingPath), "chrome.exe", StringComparison.OrdinalIgnoreCase) ||
-         string.Equals(Path.GetFileName(ApplicationMappingPath), "msedge.exe", StringComparison.OrdinalIgnoreCase));
-
     partial void OnSelectedApplicationScopeChanged(MappingApplicationScope? value)
     {
         if (!_refreshingApplicationScopes)
@@ -112,7 +126,6 @@ public partial class MappingViewModel
         OnPropertyChanged(nameof(IsApplicationMapping));
         OnPropertyChanged(nameof(ApplicationMappingPath));
         OnPropertyChanged(nameof(ApplicationMappingIdentity));
-        OnPropertyChanged(nameof(CanApplyBrowserMapping));
         OnPropertyChanged(nameof(RestoreEditingActionLabel));
         OnPropertyChanged(nameof(CanRestoreEditingDefault));
     }
@@ -122,14 +135,17 @@ public partial class MappingViewModel
         _refreshingApplicationScopes = true;
         try
         {
-            ApplicationScopes.Clear();
-            ApplicationScopes.Add(new("所有应用（通用）", null));
+            var scopes = new List<MappingApplicationScope>
+            {
+                new("所有应用（通用）", null)
+            };
             foreach (var profile in SelectedDevice?.ApplicationButtonProfiles ?? [])
             {
                 string name = Path.GetFileNameWithoutExtension(profile.ExecutablePath);
-                ApplicationScopes.Add(new(name, profile));
+                scopes.Add(new(name, profile));
             }
 
+            ApplicationScopes = new ObservableCollection<MappingApplicationScope>(scopes);
             SelectedApplicationScope = ApplicationScopes.FirstOrDefault(scope => ReferenceEquals(scope.Profile, selected))
                 ?? ApplicationScopes[0];
         }
@@ -181,33 +197,6 @@ public partial class MappingViewModel
         CloseEditor();
         RefreshApplicationScopes();
         LoadMappings();
-    }
-
-    [RelayCommand]
-    public void ApplyBrowserMapping()
-    {
-        if (!CanApplyBrowserMapping || SelectedDevice is not { } device || ActiveApplicationProfile is not { } profile) return;
-
-        _config.Update(_ =>
-        {
-            Set(RemoteButton.Up, ButtonTrigger.SingleClick, ButtonAction.ScrollUp);
-            Set(RemoteButton.Down, ButtonTrigger.SingleClick, ButtonAction.ScrollDown);
-            Set(RemoteButton.Left, ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough);
-            Set(RemoteButton.Right, ButtonTrigger.SingleClick, ButtonAction.DirectPassthrough);
-            Set(RemoteButton.YouTube, ButtonTrigger.SingleClick, ButtonAction.Refresh);
-            Set(RemoteButton.Netflix, ButtonTrigger.SingleClick, ButtonAction.CloseWindow);
-        });
-        CloseEditor();
-        LoadMappings();
-
-        void Set(RemoteButton button, ButtonTrigger trigger, ButtonAction action)
-        {
-            if (profile.OverridesTrigger(button, trigger)) return;
-            var inherited = device.ResolveButtonMapping(button, null) ?? new ButtonMapping { Button = button };
-            var edited = profile.Resolve(inherited).Clone();
-            edited.SetConfiguredAction(trigger, new ConfiguredButtonAction { Action = action });
-            profile.SaveButton(inherited, edited);
-        }
     }
 
     private void SaveApplicationMapping(RemoteDevice device, ApplicationButtonProfile profile, ButtonMapping edited)

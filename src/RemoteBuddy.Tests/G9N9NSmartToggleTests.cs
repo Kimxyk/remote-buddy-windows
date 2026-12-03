@@ -422,4 +422,18 @@ public class G9N9NAudioStopLoggingTests
             if (Directory.Exists(tempLogDir)) Directory.Delete(tempLogDir, recursive: true);
         }
     }
+    [Fact]
+    public void PhysicalPressElapsed_TracksPressAndRecordedRelease()
+    {
+        var session = new G9N9NSmartToggleSession();
+        Assert.Equal(-1, session.GetPhysicalPressElapsedMs(2000));
+
+        session.BeginPhysicalPress(1000);
+        Assert.Equal(300, session.GetPhysicalPressElapsedMs(1300));
+        Assert.True(session.RecordShortReleaseDuringPreparation(isRemoteStop: true, localCloseRequested: false, nowMs: 1250));
+        Assert.Equal(250, session.GetPhysicalPressElapsedMs(3000));
+
+        session.Reset();
+        Assert.Equal(-1, session.GetPhysicalPressElapsedMs(4000));
+    }
 }

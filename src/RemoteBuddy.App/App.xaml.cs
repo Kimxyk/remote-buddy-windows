@@ -105,8 +105,10 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         _configService = new ConfigService();
+        RefreshColorMode();
         _bluetoothManager = new MultiRemoteBluetoothManager(() => _configService.Current.VoiceAutoStopMinutes);
         _mainViewModel = new MainViewModel(_configService, _bluetoothManager);
+        _mainViewModel.GeneralVm.ColorModeChanged += RefreshColorMode;
 
         var mainWindow = new MainWindow { DataContext = _mainViewModel };
         MainWindow = mainWindow;
@@ -226,9 +228,18 @@ public partial class App : Application
         try { _mainViewModel?.ReleaseVoiceKeysOnCrash(); } catch { }
     }
 
+    internal void OnSystemColorModeChanged()
+    {
+        if (_configService?.Current.ColorMode == RemoteBuddy.Core.Models.ColorMode.System)
+            RefreshColorMode();
+    }
+
+    private void RefreshColorMode() => RemoteBuddy.App.Resources.UiTheme.Apply(this, _configService!.Current.ColorMode);
+
     private void RunReleaseSmokeTest()
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        RemoteBuddy.App.Resources.UiTheme.Apply(this, RemoteBuddy.Core.Models.ColorMode.System);
         // Load the packaged WPF resources and lay out the main window without starting
         // the tray, Bluetooth, or the user's singleton instance.
         var window = new MainWindow();
@@ -247,6 +258,7 @@ public partial class App : Application
         _showWindowWait = null;
         _showWindowEvent?.Dispose();
         _showWindowEvent = null;
+        if (_mainViewModel != null) _mainViewModel.GeneralVm.ColorModeChanged -= RefreshColorMode;
         _mainViewModel?.Dispose();
         _bluetoothManager?.Dispose();
         RemoteBuddy.Platform.Windows.Audio.VirtualAudioAuditor.Shutdown();

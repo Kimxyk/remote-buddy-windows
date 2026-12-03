@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using RemoteBuddy.App.Resources;
 using System.Windows.Threading;
 using RemoteBuddy.App.Services;
 
@@ -13,10 +14,10 @@ namespace RemoteBuddy.App.Views;
 
 public partial class ActionFeedbackWindow : Window
 {
-    private static readonly SolidColorBrush SuccessBorderBrush = CreateBrush(0x2D, 0x6A, 0x42);
-    private static readonly SolidColorBrush SuccessGlyphBrush = CreateBrush(0x44, 0xFF, 0x88);
-    private static readonly SolidColorBrush StatusGlyphBrush = CreateBrush(0x4D, 0xA6, 0xFF);
-    private static readonly SolidColorBrush FailureGlyphBrush = CreateBrush(0xFF, 0xB3, 0x47);
+    private static Brush SuccessBorderBrush => UiTheme.Brush("#2D6A42");
+    private static Brush SuccessGlyphBrush => UiTheme.Brush("#44FF88");
+    private static Brush StatusGlyphBrush => UiTheme.Brush("#4DA6FF");
+    private static Brush FailureGlyphBrush => UiTheme.Brush("#FFB347");
 
     private readonly DispatcherTimer _dismissTimer = new();
     private readonly Action? _onDismiss;
@@ -75,7 +76,7 @@ public partial class ActionFeedbackWindow : Window
                 break;
 
             case ActionFeedbackKind.Status:
-                FeedbackCard.BorderBrush = Brushes.SteelBlue;
+                FeedbackCard.BorderBrush = UiTheme.Brush("#4682B4");
                 FeedbackCard.Padding = new Thickness(16, 12, 16, 12);
                 StatusGlyph.Text = "ℹ";
                 StatusGlyph.Foreground = StatusGlyphBrush;
@@ -83,7 +84,7 @@ public partial class ActionFeedbackWindow : Window
                 break;
 
             case ActionFeedbackKind.Failure:
-                FeedbackCard.BorderBrush = Brushes.Peru;
+                FeedbackCard.BorderBrush = UiTheme.Brush("#CD853F");
                 FeedbackCard.Padding = new Thickness(16, 12, 16, 12);
                 StatusGlyph.Text = "⚠";
                 StatusGlyph.Foreground = FailureGlyphBrush;
@@ -213,13 +214,6 @@ public partial class ActionFeedbackWindow : Window
         int x = work.Left + Math.Max(0, (work.Right - work.Left - width) / 2);
         int y = Math.Max(work.Top, work.Bottom - height - bottomGap);
         SetWindowPos(window, 0, x, y, 0, 0, keepSizeOrderAndFocus);
-    }
-
-    private static SolidColorBrush CreateBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
     }
 
     [StructLayout(LayoutKind.Sequential)]

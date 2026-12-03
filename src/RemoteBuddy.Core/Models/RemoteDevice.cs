@@ -372,8 +372,16 @@ public class InputToolConfig
     public string PreferredAudioInputDevice { get; set; } = "CABLE Output";
 }
 
+public enum ColorMode
+{
+    System,
+    Light,
+    Dark
+}
+
 public class AppConfig
 {
+    public ColorMode ColorMode { get; set; } = ColorMode.System;
     public const int DefaultVoiceAutoStopMinutes = 5;
     public static IReadOnlyList<int> VoiceAutoStopOptions { get; } = Array.AsReadOnly(new[] { 3, 5, 10, 15, 30 });
 

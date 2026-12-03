@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using RemoteBuddy.App.Resources;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Platform.Windows.Input;
 
@@ -15,11 +16,11 @@ public partial class ShortcutPickerWindow : Window
 {
     private sealed record KeyDef(string Token, string Label, double WidthUnits = 1.0, bool IsModifier = false, string? Family = null);
 
-    private static readonly SolidColorBrush KeyDefaultBg = Freeze(Color.FromRgb(0x2D, 0x30, 0x36));
-    private static readonly SolidColorBrush KeySelectedBg = Freeze(Color.FromRgb(0x00, 0x7A, 0xCC));
-    private static readonly SolidColorBrush KeyBorder = Freeze(Color.FromRgb(0x45, 0x4A, 0x54));
-    private static readonly SolidColorBrush KeySelectedBorder = Freeze(Color.FromRgb(0x4D, 0xA6, 0xFF));
-    private static readonly SolidColorBrush PrimaryText = Freeze(Color.FromRgb(0xFF, 0xFF, 0xFF));
+    private static Brush KeyDefaultBg => UiTheme.Brush("#2D3036");
+    private static Brush KeySelectedBg => UiTheme.Brush("#007ACC");
+    private static Brush KeyBorder => UiTheme.Brush("#454A54");
+    private static Brush KeySelectedBorder => UiTheme.Brush("#4DA6FF");
+    private static Brush PrimaryText => UiTheme.Brush("#FFFFFF");
 
     private static readonly KeyDef[][] Rows =
     [
@@ -77,13 +78,6 @@ public partial class ShortcutPickerWindow : Window
         BuildKeyboard();
         LoadInitialShortcut(initialShortcut);
         RefreshSelectionState();
-    }
-
-    private static SolidColorBrush Freeze(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private void BuildKeyboard()
@@ -230,6 +224,8 @@ public partial class ShortcutPickerWindow : Window
                 : string.Equals(_selectedMainKey, def.Token, StringComparison.OrdinalIgnoreCase);
 
             button.Background = selected ? KeySelectedBg : KeyDefaultBg;
+            if (button.Content is TextBlock label)
+                label.Foreground = selected ? Brushes.White : PrimaryText;
             button.BorderBrush = selected ? KeySelectedBorder : KeyBorder;
         }
 

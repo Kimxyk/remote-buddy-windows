@@ -1436,6 +1436,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ToggleOrHoldVoiceSession(ulong address, bool isDown)
     {
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
+        AppLogger.Info($"Remote voice key: addr=0x{address:X12}, isDown={isDown}, owner=0x{owner:X12}", "MainViewModel");
         if (owner != 0 && owner != address) return;
         if (GetEffectiveInputToolConfig().TriggerMode == VoiceTriggerMode.HoldToTalk)
         {

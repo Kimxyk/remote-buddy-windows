@@ -986,6 +986,9 @@ public partial class MappingViewModel : ObservableObject
                 }
                 else
                 {
+                    // The wizard may re-save the same device with a different set of
+                    // application profiles; keep the scope dropdown in sync.
+                    RefreshApplicationScopes();
                     LoadMappings();
                 }
                 return;

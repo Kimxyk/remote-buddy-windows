@@ -186,6 +186,51 @@ public class RemoteVoiceKeyGuardTests
         finally { Marshal.FreeHGlobal(packet); }
     }
 
+    [Theory]
+    [InlineData(0x100, 0x101)]
+    [InlineData(0x104, 0x105)]
+    public void T1SearchGuard_BlocksOnlyPhysicalSearchWhileReady(int down, int up)
+    {
+        using var guard = new RemoteVoiceKeyGuard(() => false);
+        var callback = typeof(RemoteVoiceKeyGuard).GetMethod("OnKeyboard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        IntPtr packet = Marshal.AllocHGlobal(24);
+        try
+        {
+            for (int i = 0; i < 24; i++) Marshal.WriteByte(packet, i, 0);
+
+            bool IsBlocked(int message, int key, int flags = 0)
+            {
+                Marshal.WriteInt32(packet, 0, key);
+                Marshal.WriteInt32(packet, 8, flags);
+                return (IntPtr)callback.Invoke(guard, [0, (IntPtr)message, packet])! == (IntPtr)1;
+            }
+
+            const int search = 0xAA;
+            Assert.False(IsBlocked(down, search));
+
+            guard.IsT1SearchSuppressionEnabled = true;
+            Assert.False(IsBlocked(up, search)); // The press arrived before the remote was ready.
+            Assert.False(IsBlocked(down, 0x5B)); // Left Windows key
+            Assert.False(IsBlocked(down, 0xA5)); // Right Alt
+            Assert.False(IsBlocked(down, search, 0x10)); // SendInput
+            Assert.False(IsBlocked(up, search, 0x10));
+
+            Assert.True(IsBlocked(down, search));
+            Assert.True(IsBlocked(down, search));
+            Assert.True(IsBlocked(up, search));
+            Assert.True(IsBlocked(down, search));
+
+            guard.IsT1SearchSuppressionEnabled = false;
+            Assert.True(IsBlocked(up, search)); // Finish consuming the already blocked press.
+            Assert.False(IsBlocked(down, search));
+            Assert.False(IsBlocked(up, search));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(packet);
+        }
+    }
+
     [Fact]
     public void AppsKey_AllowsKeyboardAndInjectedPressAndRelease()
     {

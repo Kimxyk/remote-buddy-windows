@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -667,6 +668,14 @@ public sealed class RawInputReceiver : IDisposable
                 for (int i = 0; i < (int)dwCount; i++)
                 {
                     var slice = rawBytes.AsSpan(i * reportSize, reportSize);
+                    if (!filterRejected && modelType == RemoteModelType.T1Remote &&
+                        slice.Length is 3 or 5 && slice[0] == T1RemoteProtocol.ConsumerReportId &&
+                        BinaryPrimitives.ReadUInt16LittleEndian(slice[1..]) == T1RemoteProtocol.VoiceSearchConsumerUsage)
+                    {
+                        AppLogger.Info($"T1 search Raw Input HID report: hDevice=0x{hDevice:X}, len={slice.Length}, " +
+                            $"report={Convert.ToHexString(slice)}, tick={Environment.TickCount64}", "RawInputReceiver");
+                    }
+
                     bool recognized = false;
                     List<RemoteButton> currentButtons = new();
 
@@ -680,7 +689,8 @@ public sealed class RawInputReceiver : IDisposable
                         {
                             for (int u = 0; u < usageLength; u++)
                             {
-                                if (modelType == RemoteModelType.T1Remote && usages[u] == 0x0221) continue;
+                                if (modelType == RemoteModelType.T1Remote &&
+                                    usages[u] == T1RemoteProtocol.VoiceSearchConsumerUsage) continue;
                                 if (G9N9NProtocol.ConsumerButtons.TryGetValue(usages[u], out var btn))
                                 {
                                     currentButtons.Add(btn);

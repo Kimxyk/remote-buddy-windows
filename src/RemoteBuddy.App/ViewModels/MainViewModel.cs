@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.IO;
+using System.Runtime.InteropServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RemoteBuddy.App.Services;
@@ -297,9 +298,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             hideSuccessFeedback: () => _configService.Current.HideSuccessActionFeedback);
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
-        _voiceKeyGuard = new RemoteVoiceKeyGuard(() =>
-            _voiceKeyGuardOwnerAddress != 0 &&
-            _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining);
+        _voiceKeyGuard = new RemoteVoiceKeyGuard(
+            () => _voiceKeyGuardOwnerAddress != 0 &&
+                _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining,
+            DescribeVoiceSession);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
 
         GeneralVm = new GeneralViewModel(_configService, _bluetoothManager, mode => RequestOpenWizard?.Invoke(mode), Navigate);
@@ -501,6 +503,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var devices = KnownRemotes().DistinctBy(device => device.BluetoothAddress).ToArray();
         var ready = devices.Where(device => _bluetoothManager.IsDeviceReady(device.BluetoothAddress)).ToArray();
+        bool t1SearchSuppressionEnabled = ready.Any(device => device.IsT1);
+        if (_voiceKeyGuard.IsT1SearchSuppressionEnabled != t1SearchSuppressionEnabled)
+        {
+            _voiceKeyGuard.IsT1SearchSuppressionEnabled = t1SearchSuppressionEnabled;
+            AppLogger.Info($"T1 native AC Search guard enabled={t1SearchSuppressionEnabled}, hookInstalled={_voiceKeyGuardInstalled}, tick={Environment.TickCount64}", "MainViewModel");
+        }
         var addresses = ready.Select(device => device.BluetoothAddress).ToHashSet();
         _chromecastButtonReceiver.SetReadyAddresses(addresses);
         foreach (ulong address in _readyAddresses.Except(addresses).ToArray())
@@ -1248,12 +1256,30 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (!_voiceKeyGuardInstalled)
         {
             bool installed = _voiceKeyGuard.Install();
+            int win32Error = installed ? 0 : Marshal.GetLastPInvokeError();
             _voiceKeyGuardInstalled = installed;
-            AppLogger.Info($"Remote voice F5 guard installed: {installed}", "MainViewModel");
+            AppLogger.Info($"Remote voice keyboard hook installed={installed}, win32Error={win32Error}, " +
+                $"t1SearchGuardEnabled={_voiceKeyGuard.IsT1SearchSuppressionEnabled}, tick={Environment.TickCount64}", "MainViewModel");
         }
         _rawInputReceiver.Register(hwnd);
     }
     public void ProcessRawInput(IntPtr lParam) => _rawInputReceiver.ProcessMessage(lParam);
+
+    private string DescribeVoiceSession() =>
+        $"voiceState={_bluetoothManager.SessionState}, voiceAddress=0x{_bluetoothManager.VoiceDeviceAddress:X12}";
+
+    internal void ObserveAppCommand(IntPtr lParam)
+    {
+        const int browserSearchCommand = 5;
+        int commandAndDevice = (int)(lParam.ToInt64() >> 16) & 0xFFFF;
+        if (!_voiceKeyGuard.IsT1SearchSuppressionEnabled || (commandAndDevice & 0x0FFF) != browserSearchCommand)
+            return;
+
+        AppLogger.Info($"T1 search WM_APPCOMMAND received by Remote Buddy: command={browserSearchCommand}, " +
+            $"deviceFlags=0x{commandAndDevice & 0xF000:X4}, hookInstalled={_voiceKeyGuardInstalled}, " +
+            $"{DescribeVoiceSession()}, tick={Environment.TickCount64}", "MainViewModel");
+    }
+
     internal void HandleRawButtonEvent(IntPtr hDevice, RemoteButton button, bool isDown) => OnRawButtonEvent(hDevice, button, isDown);
 
     private RemoteDevice? ResolveRawSource(IntPtr handle, string path) =>

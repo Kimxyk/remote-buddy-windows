@@ -314,6 +314,10 @@ public partial class MainWindow : Window
         {
             vm.ProcessRawInput(lParam);
         }
+        else if (msg == 0x0319 /* WM_APPCOMMAND */ && DataContext is MainViewModel vmCommand)
+        {
+            vmCommand.ObserveAppCommand(lParam);
+        }
         else if (msg == WM_INPUT_DEVICE_CHANGE && DataContext is MainViewModel vmDevice)
         {
             int change = wParam.ToInt32();

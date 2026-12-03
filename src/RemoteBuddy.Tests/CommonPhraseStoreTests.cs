@@ -113,6 +113,55 @@ public sealed class CommonPhraseStoreTests : IDisposable
     }
 
     [Fact]
+    public void EditingAfterMalformedArchivePreservesOriginalBytes()
+    {
+        string path = Path.Combine(_tempDir, "phrases.json");
+        var original = new CommonPhraseStore(path);
+        original.SavePhrase(new CommonPhrase { Label = "保留", Text = "可以恢复的内容" }, null);
+        File.AppendAllText(path, "invalid trailing data");
+        byte[] damagedBytes = File.ReadAllBytes(path);
+
+        var store = new CommonPhraseStore(path);
+        var vm = new CommonPhrasesViewModel(store, () => null, () => { });
+        Assert.True(store.HasDamagedArchive);
+        Assert.True(vm.HasArchiveNotice);
+        Assert.Null(store.DamagedArchiveBackupPath);
+        Assert.Equal(damagedBytes, File.ReadAllBytes(path));
+
+        store.SavePhrase(new CommonPhrase { Label = "新的", Text = "新的内容" }, null);
+
+        string backup = Assert.IsType<string>(store.DamagedArchiveBackupPath);
+        Assert.Equal(damagedBytes, File.ReadAllBytes(backup));
+        Assert.Contains(Path.GetFileName(backup), vm.ArchiveNotice);
+        Assert.Contains(new CommonPhraseStore(path).Archive.Entries, phrase => phrase.Text == "新的内容");
+    }
+
+    [Fact]
+    public void UnreadableArchiveBlocksWritesUntilItCanBeRead()
+    {
+        string path = Path.Combine(_tempDir, "phrases.json");
+        var original = new CommonPhraseStore(path);
+        original.SavePhrase(new CommonPhrase { Label = "保留", Text = "原有短语" }, null);
+
+        CommonPhraseStore store;
+        CommonPhrasesViewModel vm;
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            store = new CommonPhraseStore(path);
+            vm = new CommonPhrasesViewModel(store, () => null, () => { });
+            Assert.True(vm.IsArchiveReadBlocked);
+            Assert.Throws<IOException>(() => store.Move("builtin-1", 1));
+            Assert.False(store.RetryRead());
+        }
+
+        vm.RetryArchiveReadCommand.Execute(null);
+        Assert.False(vm.IsArchiveReadBlocked);
+        Assert.False(vm.HasArchiveNotice);
+        Assert.Contains(store.Archive.Entries, phrase => phrase.Text == "原有短语");
+        Assert.Null(store.DamagedArchiveBackupPath);
+    }
+
+    [Fact]
     public void Routing_ClaimsInsertAndExitButtons_AndConsumesHeldReleases()
     {
         var routing = new CommonPhraseRouting();

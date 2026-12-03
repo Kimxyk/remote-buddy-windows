@@ -118,8 +118,12 @@ public sealed class CommonPhraseStore
 
     private readonly object _lock = new();
     private readonly string _filePath;
+    private bool _preserveArchiveOnWrite;
 
     public CommonPhraseArchive Archive { get; private set; }
+    public bool IsReadBlocked { get; private set; }
+    public bool HasDamagedArchive => _preserveArchiveOnWrite || DamagedArchiveBackupPath != null;
+    public string? DamagedArchiveBackupPath { get; private set; }
     public event Action? Changed;
 
     public CommonPhraseStore(string? customPath = null)
@@ -131,12 +135,22 @@ public sealed class CommonPhraseStore
         else
         {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string dir = Path.Combine(appData, "RemoteBuddy");
-            Directory.CreateDirectory(dir);
-            _filePath = Path.Combine(dir, "common-phrases.json");
+            _filePath = Path.Combine(appData, "RemoteBuddy", "common-phrases.json");
         }
 
         Archive = LoadOrInitialize();
+    }
+
+    public bool RetryRead()
+    {
+        lock (_lock)
+        {
+            if (!IsReadBlocked) return true;
+
+            Archive = LoadOrInitialize();
+            Changed?.Invoke();
+            return !IsReadBlocked;
+        }
     }
 
     public static string ResolveDefaultPathForConfigDirectory(string? configPath)
@@ -351,7 +365,8 @@ public sealed class CommonPhraseStore
 
     public static void ValidateArchive(CommonPhraseArchive archive)
     {
-        if (archive.SchemaVersion != 2 || archive.Entries.Count > MaximumEntries)
+        if (archive.SchemaVersion != 2 || archive.Entries == null || archive.Bindings == null ||
+            archive.Entries.Count > MaximumEntries)
         {
             throw new InvalidDataException("Unsupported archive schema or entry count.");
         }
@@ -359,9 +374,9 @@ public sealed class CommonPhraseStore
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in archive.Entries)
         {
-            if (!entry.IsValid || !ids.Add(entry.Id))
+            if (entry == null || !entry.IsValid || !ids.Add(entry.Id))
             {
-                throw new InvalidDataException($"Invalid or duplicate common phrase entry: {entry.Id}");
+                throw new InvalidDataException("Invalid or duplicate common phrase entry.");
             }
         }
 
@@ -376,17 +391,14 @@ public sealed class CommonPhraseStore
 
     private CommonPhraseArchive LoadOrInitialize()
     {
+        IsReadBlocked = false;
+        _preserveArchiveOnWrite = false;
         var defaultArchive = CreateDefaultArchive();
-        if (!File.Exists(_filePath))
-        {
-            return defaultArchive;
-        }
-
         try
         {
             string json = File.ReadAllText(_filePath);
-            var saved = JsonSerializer.Deserialize<CommonPhraseArchive>(json, JsonOptions);
-            if (saved == null) return defaultArchive;
+            var saved = JsonSerializer.Deserialize<CommonPhraseArchive>(json, JsonOptions) ??
+                throw new InvalidDataException("The common phrase archive is empty.");
             ValidateArchive(saved);
 
             var knownBuiltInIds = new HashSet<string>(
@@ -448,15 +460,28 @@ public sealed class CommonPhraseStore
             ValidateArchive(result);
             return result;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            AppLogger.Warn($"Failed to load common phrases from {_filePath}; using defaults: {ex.Message}", "CommonPhraseStore");
+            return defaultArchive;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            _preserveArchiveOnWrite = true;
+            AppLogger.Warn("Could not parse the common phrase archive. The original will be preserved before any write.", "CommonPhraseStore");
+            return defaultArchive;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            IsReadBlocked = true;
+            AppLogger.Warn($"Could not read the common phrase archive. Writes are blocked: {ex.Message}", "CommonPhraseStore");
             return defaultArchive;
         }
     }
 
     private void PersistLocked(CommonPhraseArchive candidate)
     {
+        if (IsReadBlocked) throw new IOException("Reload the existing common phrase archive before writing it.");
+
         candidate.SchemaVersion = 2;
         candidate.BuiltInIDs = BuiltInEntries.Select(e => e.Id).ToList();
         candidate.BuiltInBindingKeys = BuiltInDefaultBindings.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
@@ -470,7 +495,17 @@ public sealed class CommonPhraseStore
         try
         {
             File.WriteAllText(temp, json);
-            File.Move(temp, _filePath, overwrite: true);
+            if (_preserveArchiveOnWrite)
+            {
+                string backup = _filePath + $".damaged-{Guid.NewGuid():N}";
+                File.Replace(temp, _filePath, backup);
+                DamagedArchiveBackupPath = backup;
+                _preserveArchiveOnWrite = false;
+            }
+            else
+            {
+                File.Move(temp, _filePath, overwrite: true);
+            }
         }
         finally
         {

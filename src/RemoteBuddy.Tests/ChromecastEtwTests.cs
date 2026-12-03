@@ -848,8 +848,7 @@ public class ChromecastEtwTests
 
             string[] lines = File.ReadAllLines(AppLogger.CurrentLogFilePath);
             string unassigned = Assert.Single(lines, line => line.Contains("ETW unassigned notification"));
-            Assert.Contains("attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8", unassigned);
-            Assert.DoesNotContain("0300000000000000", unassigned);
+            Assert.Contains("attr=0x0029, opcode=0x1B, capturedLen=8, expectedLen=8, report=0300000000000000", unassigned);
             string[] events = lines.Where(line => line.Contains("ETW button 0x000000001234:")).ToArray();
             Assert.Collection(events,
                 line => { Assert.Contains(": Up Down ", line); Assert.Contains("report=0300000000000000", line); },

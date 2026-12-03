@@ -26,6 +26,9 @@ public partial class App : Application
     {
         if (e.Args is ["--release-smoke-test"])
         {
+            // Keep this resource-only check from creating a real user profile
+            // when OnExit logs the normal application shutdown.
+            AppLogger.Initialize(isEnabled: false);
             RunReleaseSmokeTest();
             return;
         }

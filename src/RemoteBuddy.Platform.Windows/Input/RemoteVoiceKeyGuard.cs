@@ -7,7 +7,7 @@ using RemoteBuddy.Core.Diagnostics;
 namespace RemoteBuddy.Platform.Windows.Input;
 
 /// <summary>Suppresses native voice-key side effects for supported remotes.</summary>
-public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDisposable
+public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive, Func<string>? describeVoiceSession = null) : IDisposable
 {
     private const int BrowserSearchKey = 0xAA;
     private const uint InjectedKeyFlag = 0x10;
@@ -133,10 +133,23 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
             {
                 int vkCode = Marshal.ReadInt32(data);
                 uint flags = (uint)Marshal.ReadInt32(data, 8);
-                if (vkCode == BrowserSearchKey && (flags & InjectedKeyFlag) == 0 &&
-                    SuppressT1SearchKey(message.ToInt64()))
+                if (vkCode == BrowserSearchKey)
                 {
-                    return (IntPtr)1;
+                    bool t1Ready = IsT1SearchSuppressionEnabled;
+                    bool injected = (flags & InjectedKeyFlag) != 0;
+                    bool suppress = !injected && SuppressT1SearchKey(message.ToInt64());
+                    if (t1Ready || suppress)
+                    {
+                        long tick = Environment.TickCount64;
+                        int scanCode = Marshal.ReadInt32(data, 4);
+                        string voice = describeVoiceSession?.Invoke() ?? $"voiceActive={voiceSessionActive()}";
+                        string action = suppress ? "Blocked" : "Passed";
+                        // Capture state at callback time and keep file I/O off the hook.
+                        string detail = $"T1 search keyboard hook: action={action}, vk=0x{vkCode:X2}, message=0x{message.ToInt64():X4}, scan=0x{scanCode:X2}, flags=0x{flags:X2}, injected={injected}, t1Ready={t1Ready}, {voice}, tick={tick}";
+                        ThreadPool.QueueUserWorkItem(static entry => AppLogger.Info(entry, "RemoteVoiceKeyGuard"),
+                            detail, preferLocal: false);
+                    }
+                    if (suppress) return (IntPtr)1;
                 }
 
                 if (vkCode == 0x74)
@@ -209,17 +222,8 @@ public sealed class RemoteVoiceKeyGuard(Func<bool> voiceSessionActive) : IDispos
         // This hook has no device handle and can run before Raw Input or ATVV.
         // Only enable the native AC Search filter while a configured T1 is ready.
         if (message is not (0x100 or 0x104)) return false; // WM_KEYDOWN / WM_SYSKEYDOWN
-        bool suppressDown = IsT1SearchSuppressionEnabled;
-        if (suppressDown && !_t1SearchKeySuppressed)
-        {
-            long tick = Environment.TickCount64;
-            // Keep file I/O off the keyboard-hook callback.
-            ThreadPool.QueueUserWorkItem(static observedAt =>
-                AppLogger.Info($"Blocked physical Browser Search (VK=0xAA) while T1 was ready: tick={observedAt}",
-                    "RemoteVoiceKeyGuard"), tick, preferLocal: false);
-        }
-        _t1SearchKeySuppressed = suppressDown;
-        return suppressDown;
+        _t1SearchKeySuppressed = IsT1SearchSuppressionEnabled;
+        return _t1SearchKeySuppressed;
     }
 
     ~RemoteVoiceKeyGuard()

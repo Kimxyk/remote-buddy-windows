@@ -5,6 +5,7 @@ using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
+using RemoteBuddy.Core.Diagnostics;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Platform.Windows.Input;
 using Xunit;
@@ -242,6 +243,37 @@ public class MainViewModelTests
         Assert.False(vm.NeedsPhysicalF5Guard(2));
         Assert.False(vm.NeedsPhysicalF5Guard(0));
         Assert.False(vm.NeedsPhysicalF5Guard(3));
+    }
+
+    [Fact]
+    public void T1SearchAppCommand_LogsOnlyBrowserSearchWhileT1Ready()
+    {
+        const ulong t1Address = 0x1234;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-t1-search-{Guid.NewGuid():N}.json"));
+        config.Current.Devices.Add(new RemoteDevice { Id = "t1", BluetoothAddress = t1Address, ModelType = RemoteModelType.T1Remote });
+        var bluetooth = new TestBluetoothManager();
+        using var vm = new MainViewModel(config, bluetooth);
+
+        static IEnumerable<string> SearchEntries() => AppLogger.GetRecentLogLines()
+            .Where(line => line.Contains("T1 search WM_APPCOMMAND received by Remote Buddy", StringComparison.Ordinal));
+
+        int existing = SearchEntries().Count();
+        var browserSearch = new IntPtr(0x1005_0000); // OEM source bits and APPCOMMAND_BROWSER_SEARCH.
+        vm.ObserveAppCommand(browserSearch);
+        Assert.Equal(existing, SearchEntries().Count());
+
+        bluetooth.ReadyAddresses.Add(t1Address);
+        vm.RefreshInputSources();
+        vm.ObserveAppCommand(new IntPtr(0x1006_0000)); // Browser Favorites.
+        Assert.Equal(existing, SearchEntries().Count());
+        vm.ObserveAppCommand(browserSearch);
+        Assert.Contains("command=5, deviceFlags=0x1000, hookInstalled=False, voiceState=Idle",
+            Assert.Single(SearchEntries().Skip(existing)));
+
+        bluetooth.ReadyAddresses.Clear();
+        vm.RefreshInputSources();
+        vm.ObserveAppCommand(browserSearch);
+        Assert.Equal(existing + 1, SearchEntries().Count());
     }
 
     [Fact]

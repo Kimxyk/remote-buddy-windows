@@ -33,7 +33,7 @@
   * 如果在全局钩子中直接拦截并返回 1，会导致用户电脑自带的物理键盘对应按键也被误拦截。
 普通键当前采用附加映射。遥控器的原生菜单键（`VK_APPS`，`0x5D`）交给 Windows 处理，不做映射。语音链路另有针对物理 F5 的防护，是否启用取决于目标输入法快捷键。
 
-T1-Remote 的语音键可能同时发送 Consumer Control `AC Search`（`0x0221`），Windows 可将它转换为 `VK_BROWSER_SEARCH` 并打开搜索面板。已配置的 T1 连接就绪期间，低级钩子仅拦截物理 `VK_BROWSER_SEARCH`，语音仍由 ATVV 控制。低级钩子无法区分设备，因此这段时间其他键盘上专用的搜索键也会受影响。`Win+S`、Windows 键和注入的快捷键照常工作。
+T1-Remote 的语音键可能同时发送 Consumer Control `AC Search`（`0x0221`），Windows 可能通过 `WM_APPCOMMAND` 打开搜索面板。已配置的 T1 连接就绪期间，低级钩子只在 Windows 实际投递物理 `VK_BROWSER_SEARCH` 时拦截。语音仍由 ATVV 控制。低级钩子无法区分设备，因此这段时间其他键盘上专用的搜索键也会受影响。`Win+S`、Windows 键和注入的快捷键照常工作。诊断日志分别记录 T1 的原始搜索报文、钩子收到的搜索键，以及 Remote Buddy 窗口收到的搜索命令。搜索命令发给其他应用时，Remote Buddy 的窗口日志不会看到它。
 
 ---
 

@@ -7,13 +7,22 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="导入备份会替换当前常用语和按键分配。" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"
                            VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <Button Content="导入备份" Padding="11,6" Margin="0,0,8,0" Click="OnImportClick"/>
-                <Button Content="导出备份" Padding="11,6" Click="OnExportClick"/>
+                <Button Content="导入备份" Padding="11,6" Margin="0,0,8,0" Click="OnImportClick" IsEnabled="{Binding CanUseArchive}"/>
+                <Button Content="导出备份" Padding="11,6" Click="OnExportClick" IsEnabled="{Binding CanUseArchive}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Content="← 返回" Padding="12,7" Margin="0,0,14,0" Command="{Binding ReturnCommand}"/>
                 <TextBlock Text="调整常用语" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
             </StackPanel>
+        </DockPanel>
+
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12"
+                   Visibility="{Binding HasArchiveNotice, Converter={StaticResource BoolToVisibilityConverter}}">
+            <Button DockPanel.Dock="Right" Content="重新读取" Padding="10,5" Margin="10,0,0,0"
+                    Command="{Binding RetryArchiveReadCommand}"
+                    Visibility="{Binding IsArchiveReadBlocked, Converter={StaticResource BoolToVisibilityConverter}}"/>
+            <TextBlock Text="{Binding ArchiveNotice}" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Foreground="{DynamicResource SecondaryTextBrush}"/>
         </DockPanel>
 
         <!-- 3-Column Workspace -->

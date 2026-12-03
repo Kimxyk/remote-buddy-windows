@@ -87,8 +87,18 @@ public partial class CommonPhrasesViewModel : ObservableObject
 
     public bool HasStatusMessage => !string.IsNullOrEmpty(StatusMessage);
     public bool ShowBasePadButtons => CommonPhraseStore.SupportsBaseButtons(_getRemoteModel());
-    public bool CanDelete => !string.IsNullOrEmpty(SelectedPhraseId);
-    public bool CanMoveSelected => !string.IsNullOrEmpty(SelectedPhraseId);
+    public bool IsArchiveReadBlocked => _store.IsReadBlocked;
+    public bool CanUseArchive => !IsArchiveReadBlocked;
+    public string ArchiveNotice => IsArchiveReadBlocked
+        ? "暂时无法读取常用语文件。请检查是否被其他程序占用，或确认文件权限后重新读取。"
+        : _store.DamagedArchiveBackupPath is { } backup
+            ? $"已保留原始常用语文件：{Path.GetFileName(backup)}"
+            : _store.HasDamagedArchive
+                ? "常用语文件无法解析，当前显示默认短语。保存前会保留原始文件，供恢复使用。"
+                : string.Empty;
+    public bool HasArchiveNotice => !string.IsNullOrEmpty(ArchiveNotice);
+    public bool CanDelete => CanUseArchive && !string.IsNullOrEmpty(SelectedPhraseId);
+    public bool CanMoveSelected => CanDelete;
     public bool IsOverCharacterLimit => EditText.Length > CommonPhrase.MaximumTextLength;
     public string CharacterCountText => $"{EditText.Length}/{CommonPhrase.MaximumTextLength} 个字符";
 
@@ -103,6 +113,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
     public bool HasWhitespaceHint => !string.IsNullOrEmpty(WhitespaceHint);
 
     public bool CanSave =>
+        CanUseArchive &&
         !string.IsNullOrWhiteSpace(EditText) &&
         !string.IsNullOrWhiteSpace(EditLabel) &&
         EditText.Length <= CommonPhrase.MaximumTextLength &&
@@ -133,6 +144,14 @@ public partial class CommonPhrasesViewModel : ObservableObject
 
     public void Refresh()
     {
+        OnPropertyChanged(nameof(IsArchiveReadBlocked));
+        OnPropertyChanged(nameof(CanUseArchive));
+        OnPropertyChanged(nameof(ArchiveNotice));
+        OnPropertyChanged(nameof(HasArchiveNotice));
+        OnPropertyChanged(nameof(CanDelete));
+        OnPropertyChanged(nameof(CanMoveSelected));
+        OnPropertyChanged(nameof(CanSave));
+
         var model = _getRemoteModel();
         if (SelectedButton is { } btn && !CommonPhraseStore.GetButtons(model).Contains(btn))
         {
@@ -194,7 +213,8 @@ public partial class CommonPhrasesViewModel : ObservableObject
         if (phrase == null) return;
 
         LoadIntoEditor(phrase);
-        if (SelectedButton is { } button && CommonPhraseStore.GetButtons(_getRemoteModel()).Contains(button))
+        if (CanUseArchive && SelectedButton is { } button &&
+            CommonPhraseStore.GetButtons(_getRemoteModel()).Contains(button))
         {
             try
             {
@@ -249,10 +269,10 @@ public partial class CommonPhrasesViewModel : ObservableObject
     [RelayCommand]
     public void DeletePhrase()
     {
-        if (string.IsNullOrEmpty(SelectedPhraseId)) return;
+        if (!CanDelete) return;
         try
         {
-            _store.Delete(SelectedPhraseId);
+            _store.Delete(SelectedPhraseId!);
             LoadIntoEditor(_store.Archive.Entries.FirstOrDefault());
             SetStatus("已删除。", isError: false);
             Refresh();
@@ -264,19 +284,23 @@ public partial class CommonPhrasesViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void MoveUp()
-    {
-        if (string.IsNullOrEmpty(SelectedPhraseId)) return;
-        _store.Move(SelectedPhraseId, -1);
-        SetStatus("已保存。", isError: false);
-    }
+    public void MoveUp() => MoveSelectedPhrase(-1);
 
     [RelayCommand]
-    public void MoveDown()
+    public void MoveDown() => MoveSelectedPhrase(1);
+
+    private void MoveSelectedPhrase(int offset)
     {
-        if (string.IsNullOrEmpty(SelectedPhraseId)) return;
-        _store.Move(SelectedPhraseId, 1);
-        SetStatus("已保存。", isError: false);
+        if (!CanUseArchive || string.IsNullOrEmpty(SelectedPhraseId)) return;
+        try
+        {
+            _store.Move(SelectedPhraseId, offset);
+            SetStatus("已保存。", isError: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("无法保存常用语顺序，请检查文件位置和写入权限后重试。", isError: true);
+        }
     }
 
     public bool TryImportJson(string json)
@@ -314,7 +338,7 @@ public partial class CommonPhrasesViewModel : ObservableObject
             });
 
             if (json == null)
-                SetStatus("无法导入。常用语备份不能超过 4 MB。", isError: true);
+                SetStatus("无法导入。常用语备份超过可导入的大小。", isError: true);
             else
                 TryImportJson(json);
         }
@@ -336,6 +360,17 @@ public partial class CommonPhrasesViewModel : ObservableObject
         {
             SetStatus("无法写入常用语备份文件。请检查目标位置和写入权限。", isError: true);
         }
+    }
+
+    [RelayCommand]
+    public void RetryArchiveRead()
+    {
+        if (!IsArchiveReadBlocked || !_store.RetryRead()) return;
+
+        SelectedButton = null;
+        LoadIntoEditor(_store.Archive.Entries.FirstOrDefault());
+        StatusMessage = string.Empty;
+        Refresh();
     }
 
     [RelayCommand]

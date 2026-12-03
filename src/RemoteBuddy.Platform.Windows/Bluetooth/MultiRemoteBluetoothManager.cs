@@ -274,8 +274,13 @@ public sealed class MultiRemoteBluetoothManager : IBluetoothManager
     public Task<bool> StartVoiceSessionAsync() => Current?.StartVoiceSessionAsync() ?? Task.FromResult(false);
     public Task<bool> StopVoiceSessionAsync() => _voice.Owner?.StopVoiceSessionAsync() ?? Task.FromResult(false);
     public Task<bool> StartVoiceSessionAsync(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.StartVoiceSessionAsync() ?? Task.FromResult(false);
-    public Task<bool> StopVoiceSessionAsync(ulong address) => _voice.Owner == _remotes.GetValueOrDefault(address)?.Remote && _voice.Owner is { } owner
-        ? owner.StopVoiceSessionAsync() : Task.FromResult(false);
+    public Task<bool> StopVoiceSessionAsync(ulong address)
+    {
+        var owner = _voice.Owner;
+        return owner != null && ReferenceEquals(owner, _remotes.GetValueOrDefault(address)?.Remote)
+            ? owner.StopVoiceSessionAsync()
+            : Task.FromResult(false);
+    }
     public Task ProbeButtonSourceAsync(Guid marker, ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ProbeButtonSourceAsync(marker) ?? Task.CompletedTask;
     public EtwAttributeFilter GetEtwAttributeFilter(ulong address) => _remotes.GetValueOrDefault(address)?.Remote.ConnectedEtwAttributeFilter ?? default;
 

@@ -137,6 +137,25 @@ public class AudioLevelMeterTests
     }
 
     [Fact]
+    public void WasapiAudioPlayer_DecodedSamplesCannotWriteToReplacementBuffer()
+    {
+        using var player = new WasapiAudioPlayer { ResolveDeviceForTest = () => null };
+        long oldGeneration = player.PlaybackGeneration;
+
+        // Capturing a new output generation happens before allowing writes to its buffer.
+        Assert.False(player.Start());
+        var replacement = new BufferedWaveProvider(new WaveFormat(16000, 16, 1));
+        typeof(WasapiAudioPlayer).GetField("_waveProvider",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(player, replacement);
+
+        Assert.False(player.TryWriteSamples(oldGeneration, [123, 456]));
+        Assert.Equal(0, replacement.BufferedBytes);
+
+        Assert.True(player.TryWriteSamples(player.PlaybackGeneration, [123, 456]));
+        Assert.Equal(4, replacement.BufferedBytes);
+    }
+
+    [Fact]
     public void WasapiAudioPlayer_ExplicitStop_SuppressesPlaybackRecoveryFailed()
     {
         using var player = new WasapiAudioPlayer

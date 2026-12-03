@@ -133,7 +133,7 @@ public class HidDeviceReaderTests
         Assert.Equal(1, vmDeviceOnly.CurrentStep);
 
         // Move to Step 2
-        vmDeviceOnly.SelectedDevice = new RemoteDevice { Id = "TEST", Name = "Test Remote" };
+        vmDeviceOnly.SelectedDevice = new RemoteDevice { Id = "TEST", Name = "Test Remote", BluetoothAddress = 0xAABB };
         mockBt.RaiseConnectionStatusChanged(true, "Test Remote");
         vmDeviceOnly.NextStep();
 
@@ -141,7 +141,7 @@ public class HidDeviceReaderTests
         Assert.Equal(2, vmDeviceOnly.CurrentStep);
         Assert.False(vmDeviceOnly.HasButtonTested);
 
-        vmDeviceOnly.NotifyButtonPressed(RemoteButton.Ok);
+        vmDeviceOnly.NotifyButtonPressed(RemoteButton.Ok, 0xAABB);
         Assert.True(vmDeviceOnly.HasButtonTested);
         Assert.Contains("确认键", vmDeviceOnly.LastPressedButtonName);
 
@@ -174,7 +174,7 @@ public class HidDeviceReaderTests
             VirtualAudioAuditor.StatusOverride = null;
         }
 
-        vmFull.SelectedDevice = new RemoteDevice { Id = "TEST2", Name = "Test Remote 2" };
+        vmFull.SelectedDevice = new RemoteDevice { Id = "TEST2", Name = "Test Remote 2", BluetoothAddress = 0xCCDD };
         mockBt.RaiseConnectionStatusChanged(true, "Test Remote 2");
         vmFull.NextStep(); // Step 4: ButtonTest
 
@@ -182,7 +182,7 @@ public class HidDeviceReaderTests
         Assert.Equal(4, vmFull.CurrentStep);
         Assert.False(vmFull.HasButtonTested);
 
-        vmFull.NotifyButtonPressed(RemoteButton.Up);
+        vmFull.NotifyButtonPressed(RemoteButton.Up, 0xCCDD);
         Assert.True(vmFull.HasButtonTested);
         Assert.Contains("方向上键", vmFull.LastPressedButtonName);
     }

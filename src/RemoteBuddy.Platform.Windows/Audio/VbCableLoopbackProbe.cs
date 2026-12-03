@@ -88,8 +88,9 @@ public static class VbCableLoopbackProbe
     private static async Task<CableLoopbackResult> CaptureTestToneAsync(Task interrupted, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var input = VirtualAudioAuditor.GetCableInputDevice();
-        using var output = input == null ? null : VirtualAudioAuditor.GetCableOutputDevice(input);
+        var endpoints = VirtualAudioAuditor.GetActiveCableEndpoints();
+        using var input = endpoints.Input;
+        using var output = endpoints.Output;
         if (input == null || output == null) return CableLoopbackResult.EndpointUnavailable;
 
         var format = new WaveFormat(SampleRate, 16, 1);

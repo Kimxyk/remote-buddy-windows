@@ -275,6 +275,45 @@ public class G9N9NSmartToggleTests
     }
 
     [Theory]
+    [InlineData(0x00, G9N9NSmartToggleSession.Phase.HandsFreeActive)]
+    [InlineData(0x03, G9N9NSmartToggleSession.Phase.Closing)]
+    public void SmartToggle_AudioStartWhileAwaitingReopen_DistinguishesPhysicalVoicePress(
+        byte interaction, G9N9NSmartToggleSession.Phase expected)
+    {
+        using var manager = new WinRtBluetoothManager { ConnectedDeviceNameOverride = "Chromecast Remote" };
+        var releaseClose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closedSessions = new List<byte>();
+        manager.SendClosePacketHandlerForTest = session =>
+        {
+            closedSessions.Add(session);
+            return releaseClose.Task;
+        };
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, 103,
+            G9N9NSmartToggleSession.Phase.AwaitingReopen);
+
+        try
+        {
+            manager.HandleControlPacketForTest([ATVVProtocol.OpcodeAudioStart, interaction, 0x02, 104]);
+
+            Assert.Equal(expected, manager.SmartTogglePhaseForTest);
+            if (interaction == 0x03)
+            {
+                Assert.Equal(new byte[] { 104, 103 }, closedSessions);
+                Assert.Equal(BluetoothSessionState.Draining, manager.SessionStateForTest);
+            }
+            else
+            {
+                Assert.Empty(closedSessions);
+                Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+            }
+        }
+        finally
+        {
+            releaseClose.TrySetResult();
+        }
+    }
+
+    [Theory]
     [InlineData(BluetoothSessionState.Opening)]
     [InlineData(BluetoothSessionState.Streaming)]
     public void SmartToggle_ReopenRejectsUnsupportedCodec(BluetoothSessionState state)
@@ -300,6 +339,27 @@ public class G9N9NSmartToggleTests
         Assert.Equal([((byte)104, false)], closes);
         Assert.Equal(BluetoothSessionState.Idle, manager.SessionStateForTest);
         Assert.Equal(G9N9NSmartToggleSession.Phase.Idle, manager.SmartTogglePhaseForTest);
+    }
+
+    [Fact]
+    public async Task WinRtBluetoothManager_LateCloseCannotWriteToReplacementSession()
+    {
+        using var manager = new WinRtBluetoothManager();
+        var writes = new List<byte>();
+        manager.SendClosePacketHandlerForTest = session =>
+        {
+            writes.Add(session);
+            return Task.CompletedTask;
+        };
+
+        manager.Disconnect();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 42);
+        await manager.SendClosePacketAsync(41, connection: 0, session: 0);
+        await manager.SendClosePacketAsync(41, connection: 1, session: 0);
+        await manager.SendClosePacketAsync(42, connection: 1, session: 1);
+
+        Assert.Equal([(byte)42], writes);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
     }
 
     [Fact]
@@ -337,6 +397,32 @@ public class G9N9NSmartToggleTests
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .Invoke(manager, [new byte[] { ATVVProtocol.OpcodeAudioStart, 0x03, 0x02, 104 }, 0, 0, (byte)0x02]);
         Assert.Equal(["start", "end"], events);
+    }
+
+    [Fact]
+    public async Task WinRtBluetoothManager_CanceledOpenRejectsOnlyOriginalResponseWithoutAudioStop()
+    {
+        using var manager = new WinRtBluetoothManager();
+        manager.SetSessionStateForTest(BluetoothSessionState.Opening);
+        Assert.True(await manager.StopVoiceSessionAsync());
+        long now = Environment.TickCount64;
+
+        Assert.True(manager.ShouldRejectCanceledOpen(104, hasSessionId: true, now));
+        Assert.False(manager.ShouldRejectCanceledOpen(105, hasSessionId: true, now));
+        Assert.True(manager.ShouldRejectCanceledOpen(104, hasSessionId: true, now));
+        Assert.False(manager.ShouldRejectCanceledOpen(104, hasSessionId: true, now + 3000));
+    }
+
+    [Fact]
+    public async Task WinRtBluetoothManager_CanceledOneByteOpenDoesNotRejectAnotherPress()
+    {
+        using var manager = new WinRtBluetoothManager();
+        manager.SetSessionStateForTest(BluetoothSessionState.Opening);
+        Assert.True(await manager.StopVoiceSessionAsync());
+        long now = Environment.TickCount64;
+
+        Assert.True(manager.ShouldRejectCanceledOpen(0, hasSessionId: false, now));
+        Assert.False(manager.ShouldRejectCanceledOpen(0, hasSessionId: false, now));
     }
 
     [Fact]

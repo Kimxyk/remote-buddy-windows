@@ -34,7 +34,9 @@ public static class VirtualAudioAuditor
     private static DateTime _lastAuditTime = DateTime.MinValue;
     private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(5);
     private static readonly object _auditLock = new();
-    private static string? _cachedCableInputId;
+    private static readonly PropertyKey ContainerIdKey = new(new Guid("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C"), 2);
+
+    internal readonly record struct CableEndpoint(string Id, string AdapterName, Guid? ContainerId, DeviceState State);
     private static MMDeviceEnumerator? _notificationEnumerator;
     private static EndpointNotificationClient? _notificationClient;
 
@@ -70,16 +72,8 @@ public static class VirtualAudioAuditor
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId) { }
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key)
         {
-            string? cachedId;
-            lock (_auditLock)
-            {
-                cachedId = _cachedCableInputId;
-            }
-            if (!string.IsNullOrEmpty(cachedId) &&
-                string.Equals(pwstrDeviceId, cachedId, StringComparison.OrdinalIgnoreCase))
-            {
+            if (key.Equals(ContainerIdKey) || key.Equals(PropertyKeys.PKEY_DeviceInterface_FriendlyName))
                 ResetDeviceCache();
-            }
         }
     }
 
@@ -124,7 +118,6 @@ public static class VirtualAudioAuditor
                 _notificationEnumerator = null;
                 _notificationClient = null;
             }
-            _cachedCableInputId = null;
             _cableOutputStatus = CableOutputReadiness.Unknown;
             _lastAuditTime = DateTime.MinValue;
         }
@@ -134,7 +127,6 @@ public static class VirtualAudioAuditor
     {
         lock (_auditLock)
         {
-            _cachedCableInputId = null;
             _cableOutputStatus = CableOutputReadiness.Unknown;
             _lastAuditTime = DateTime.MinValue;
         }
@@ -185,81 +177,33 @@ public static class VirtualAudioAuditor
         try
         {
             using var enumerator = new MMDeviceEnumerator();
-            using var cableInput = GetCableInputDeviceInternal(enumerator);
-
-            if (cableInput == null)
+            var inputs = ReadCableEndpoints(enumerator, DataFlow.Render);
+            var outputs = ReadCableEndpoints(enumerator, DataFlow.Capture);
+            var pair = SelectCableEndpoints(inputs, outputs);
+            _cableOutputStatus = pair.Input == null ? CableOutputReadiness.Unknown : pair.Output?.State switch
             {
-                _cableOutputStatus = CableOutputReadiness.Unknown;
-                bool hasDisabled = false;
-                bool hasPendingReboot = false;
-                string statesSummary = string.Empty;
-                var allDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.All);
-                foreach (var dev in allDevices)
-                {
-                    try
-                    {
-                        if (!dev.FriendlyName.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase)) continue;
-                        statesSummary = string.IsNullOrEmpty(statesSummary) ? dev.State.ToString() : $"{statesSummary}, {dev.State}";
-                        if (dev.State == DeviceState.Disabled) hasDisabled = true;
-                        else if (dev.State is DeviceState.NotPresent or DeviceState.Unplugged) hasPendingReboot = true;
-                    }
-                    catch { }
-                    finally
-                    {
-                        dev.Dispose();
-                    }
-                }
+                DeviceState.Active => CableOutputReadiness.Active,
+                DeviceState.Disabled => CableOutputReadiness.Disabled,
+                _ => CableOutputReadiness.Missing
+            };
 
-                var status = hasDisabled
+            if (pair.Input is not { } input)
+            {
+                var status = inputs.Any(device => device.State == DeviceState.Disabled)
                     ? DriverReadinessStatus.Disabled
-                    : (hasPendingReboot ? DriverReadinessStatus.RebootRequired : DriverReadinessStatus.NotInstalled);
-                AppLogger.Warn($"VB-CABLE audit result: {status} (Active endpoint not found, states=[{statesSummary}])", "VirtualAudioAuditor");
+                    : inputs.Any(device => device.State is DeviceState.NotPresent or DeviceState.Unplugged)
+                        ? DriverReadinessStatus.RebootRequired
+                        : DriverReadinessStatus.NotInstalled;
+                AppLogger.Warn($"VB-CABLE audit result: {status} (active render endpoint not found)", "VirtualAudioAuditor");
                 return status;
             }
 
-            bool foundActiveOutput = false;
-            bool foundDisabledOutput = false;
-            try
+            if (_cableOutputStatus != CableOutputReadiness.Active)
             {
-                var captureDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.All);
-                foreach (var dev in captureDevices)
-                {
-                    try
-                    {
-                        if (!dev.FriendlyName.Contains("CABLE Output", StringComparison.OrdinalIgnoreCase)) continue;
-                        if (dev.State == DeviceState.Active)
-                        {
-                            foundActiveOutput = true;
-                        }
-                        else if (dev.State == DeviceState.Disabled)
-                        {
-                            foundDisabledOutput = true;
-                        }
-                    }
-                    catch { }
-                    finally
-                    {
-                        dev.Dispose();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Debug($"Failed to check CABLE Output status/volume: {ex.Message}", "VirtualAudioAuditor");
+                AppLogger.Warn($"VB-CABLE paired recording endpoint: {_cableOutputStatus}", "VirtualAudioAuditor");
             }
 
-            _cableOutputStatus = foundActiveOutput
-                ? CableOutputReadiness.Active
-                : (foundDisabledOutput ? CableOutputReadiness.Disabled : CableOutputReadiness.Missing);
-            if (!foundActiveOutput)
-            {
-                AppLogger.Warn(
-                    foundDisabledOutput
-                        ? "VB-CABLE CABLE Output (virtual microphone) is Disabled; speech input tools may receive no audio."
-                        : "VB-CABLE CABLE Output (virtual microphone) was not found as an active capture endpoint.",
-                    "VirtualAudioAuditor");
-            }
-
+            using var cableInput = enumerator.GetDevice(input.Id);
             try { mixFormat = cableInput.AudioClient.MixFormat; } catch { }
             if (mixFormat != null && (mixFormat.SampleRate != 16000 || mixFormat.Channels != 1 || mixFormat.BitsPerSample != 16))
             {
@@ -270,7 +214,7 @@ public static class VirtualAudioAuditor
             using var testOut = new WasapiOut(cableInput, AudioClientShareMode.Shared, useEventSync: true, latency: 20);
             IWaveProvider dummyProvider = new BufferedWaveProvider(new WaveFormat(16000, 16, 1));
             testOut.Init(dummyProvider);
-            AppLogger.Info($"VB-CABLE audit result: Ready (WASAPI test open succeeded, CableOutputActive={foundActiveOutput}, MixFormat: {DescribeMixFormat(mixFormat)})", "VirtualAudioAuditor");
+            AppLogger.Info($"VB-CABLE audit result: Ready (WASAPI test open succeeded, CableOutput={_cableOutputStatus}, MixFormat: {DescribeMixFormat(mixFormat)})", "VirtualAudioAuditor");
             return DriverReadinessStatus.Ready;
         }
         catch (Exception ex)
@@ -280,90 +224,103 @@ public static class VirtualAudioAuditor
         }
     }
 
+    private static bool IsCableAdapter(string adapterName) =>
+        adapterName.Equals("VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase);
+
+    private static List<CableEndpoint> ReadCableEndpoints(MMDeviceEnumerator enumerator, DataFlow flow)
+    {
+        var result = new List<CableEndpoint>();
+        foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.All))
+        {
+            using (device)
+            {
+                try
+                {
+                    string adapter = device.DeviceFriendlyName;
+                    if (!IsCableAdapter(adapter)) continue;
+                    Guid? containerId = null;
+                    try
+                    {
+                        var properties = device.Properties;
+                        if (properties.Contains(ContainerIdKey) &&
+                            Guid.TryParse(properties[ContainerIdKey].Value?.ToString(), out Guid id) && id != Guid.Empty)
+                            containerId = id;
+                    }
+                    catch (Exception ex) when (ex is COMException or NotSupportedException or NotImplementedException)
+                    {
+                        AppLogger.Debug($"Audio endpoint does not provide a container ID: {ex.Message}", "VirtualAudioAuditor");
+                    }
+                    result.Add(new(device.ID, adapter, containerId, device.State));
+                }
+                catch (COMException) { }
+            }
+        }
+        return result;
+    }
+
+    internal static (CableEndpoint? Input, CableEndpoint? Output) SelectCableEndpoints(
+        IReadOnlyList<CableEndpoint> renders, IReadOnlyList<CableEndpoint> captures)
+    {
+        var allInputs = renders.Where(endpoint => IsCableAdapter(endpoint.AdapterName)).ToArray();
+        var allOutputs = captures.Where(endpoint => IsCableAdapter(endpoint.AdapterName)).ToArray();
+        var candidates = new List<(CableEndpoint Input, CableEndpoint? Output)>();
+        foreach (var input in allInputs.Where(endpoint => endpoint.State == DeviceState.Active))
+        {
+            CableEndpoint? output = null;
+            if (input.ContainerId is { } containerId &&
+                allInputs.Count(endpoint => endpoint.ContainerId == containerId) == 1)
+            {
+                var matches = allOutputs.Where(endpoint => endpoint.ContainerId == containerId).ToArray();
+                if (matches.Length == 1) output = matches[0];
+            }
+
+            // Some releases of the driver lack container metadata. The adapter
+            // identifies a pair only when both directions are unambiguous.
+            if (output == null && allInputs.Length == 1 && allOutputs.Length == 1 &&
+                (input.ContainerId == null || allOutputs[0].ContainerId == null))
+            {
+                output = allOutputs[0];
+            }
+            candidates.Add((input, output));
+        }
+
+        return candidates.Count == 0 ? (null, null) : candidates
+            .OrderByDescending(candidate => candidate.Output?.State == DeviceState.Active)
+            .ThenByDescending(candidate => candidate.Output?.State == DeviceState.Disabled)
+            .ThenBy(candidate => candidate.Input.Id, StringComparer.Ordinal)
+            .First();
+    }
+
+    internal static (MMDevice? Input, MMDevice? Output) GetActiveCableEndpoints()
+    {
+        MMDevice? input = null;
+        MMDevice? output = null;
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            var pair = SelectCableEndpoints(ReadCableEndpoints(enumerator, DataFlow.Render),
+                ReadCableEndpoints(enumerator, DataFlow.Capture));
+            if (pair.Input is not { } render || pair.Output is not { State: DeviceState.Active } capture)
+                return (null, null);
+
+            input = enumerator.GetDevice(render.Id);
+            output = enumerator.GetDevice(capture.Id);
+            if (input.State == DeviceState.Active && output.State == DeviceState.Active) return (input, output);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Debug($"Could not open the VB-CABLE endpoint pair: {ex.Message}", "VirtualAudioAuditor");
+        }
+        output?.Dispose();
+        input?.Dispose();
+        return (null, null);
+    }
+
     public static MMDevice? GetCableInputDevice()
     {
-        try
-        {
-            EnsureEndpointNotificationRegistered();
-            using var enumerator = new MMDeviceEnumerator();
-            return GetCableInputDeviceInternal(enumerator);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    internal static MMDevice? GetCableOutputDevice(MMDevice cableInput)
-    {
-        string adapterName;
-        try
-        {
-            adapterName = cableInput.DeviceFriendlyName;
-        }
-        catch (COMException ex)
-        {
-            AppLogger.Debug($"CABLE Input unavailable during output lookup (HResult=0x{ex.HResult:X8})", "VirtualAudioAuditor");
-            return null;
-        }
-        if (!adapterName.Contains("VB-Audio", StringComparison.OrdinalIgnoreCase)) return null;
-
-        using var enumerator = new MMDeviceEnumerator();
-        MMDevice? output = null;
-        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
-        {
-            try
-            {
-                if (output == null &&
-                    device.DeviceFriendlyName.Equals(adapterName, StringComparison.OrdinalIgnoreCase) &&
-                    device.FriendlyName.StartsWith("CABLE Output", StringComparison.OrdinalIgnoreCase))
-                {
-                    output = device;
-                    continue;
-                }
-            }
-            catch (COMException) { }
-            device.Dispose();
-        }
-        return output;
-    }
-
-    private static MMDevice? GetCableInputDeviceInternal(MMDeviceEnumerator enumerator)
-    {
-        if (!string.IsNullOrEmpty(_cachedCableInputId))
-        {
-            try
-            {
-                var dev = enumerator.GetDevice(_cachedCableInputId);
-                if (dev != null && dev.State == DeviceState.Active)
-                {
-                    return dev;
-                }
-                dev?.Dispose();
-            }
-            catch
-            {
-                _cachedCableInputId = null;
-            }
-        }
-
-        var renderDevices = enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
-        MMDevice? cableInput = null;
-        foreach (var dev in renderDevices)
-        {
-            try
-            {
-                if (cableInput == null && dev.FriendlyName.Contains("CABLE Input", StringComparison.OrdinalIgnoreCase))
-                {
-                    cableInput = dev;
-                    _cachedCableInputId = dev.ID;
-                    continue;
-                }
-            }
-            catch { }
-            dev.Dispose();
-        }
-        return cableInput;
+        var (input, output) = GetActiveCableEndpoints();
+        output?.Dispose();
+        return input;
     }
 }
 
@@ -653,13 +610,12 @@ public sealed class WasapiAudioPlayer : IDisposable
             PlaybackRecoveryFailed?.Invoke(generation, reason);
     }
 
-    public void WriteSamples(ReadOnlySpan<short> samples)
+    internal bool TryWriteSamples(long generation, ReadOnlySpan<short> samples)
     {
-        if (samples.IsEmpty) return;
-
         lock (_lock)
         {
-            if (_waveProvider == null) return;
+            if (generation != PlaybackGeneration || _disposed) return false;
+            if (samples.IsEmpty || _waveProvider == null) return true;
 
             int byteCount = samples.Length * 2;
             if (_sampleByteBuffer.Length < byteCount)
@@ -669,18 +625,20 @@ public sealed class WasapiAudioPlayer : IDisposable
 
             MemoryMarshal.AsBytes(samples).CopyTo(_sampleByteBuffer);
             _waveProvider.AddSamples(_sampleByteBuffer, 0, byteCount);
+            return true;
         }
     }
 
-    public async Task DrainAsync(int maxTimeoutMs = 450, CancellationToken ct = default)
+    public Task DrainAsync(int maxTimeoutMs = 450, CancellationToken ct = default) =>
+        DrainAsync(PlaybackGeneration, maxTimeoutMs, ct);
+
+    internal async Task DrainAsync(long generation, int maxTimeoutMs, CancellationToken ct)
     {
-        PreRollWaveProvider? preRoll;
         lock (_lock)
         {
-            if (!_dispatchAllowed) return;
-            preRoll = _preRollProvider;
+            if (generation != PlaybackGeneration || ct.IsCancellationRequested || !_dispatchAllowed) return;
+            _preRollProvider?.ReleasePreRoll();
         }
-        preRoll?.ReleasePreRoll();
 
         int timeoutMs = Math.Max(maxTimeoutMs, 20);
         var sw = Stopwatch.StartNew();
@@ -691,6 +649,7 @@ public sealed class WasapiAudioPlayer : IDisposable
             bool playing;
             lock (_lock)
             {
+                if (generation != PlaybackGeneration) return;
                 playing = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
                 bytesLeft = _waveProvider?.BufferedBytes ?? 0;
             }
@@ -714,7 +673,8 @@ public sealed class WasapiAudioPlayer : IDisposable
         bool stillPlaying;
         lock (_lock)
         {
-            stillPlaying = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
+            stillPlaying = generation == PlaybackGeneration &&
+                _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
         }
         if (stillPlaying && !ct.IsCancellationRequested)
         {

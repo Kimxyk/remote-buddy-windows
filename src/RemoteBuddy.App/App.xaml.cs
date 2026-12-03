@@ -26,6 +26,9 @@ public partial class App : Application
     {
         if (e.Args is ["--release-smoke-test"])
         {
+            // Keep this resource-only check from creating a real user profile
+            // when OnExit logs the normal application shutdown.
+            AppLogger.Initialize(isEnabled: false);
             RunReleaseSmokeTest();
             return;
         }
@@ -176,7 +179,10 @@ public partial class App : Application
         foreach (var device in savedDevices)
         {
             _bluetoothManager.SetDeviceVoiceSettings(device);
-            _ = _bluetoothManager.ConnectAsync(device.BluetoothAddress);
+            if (!_bluetoothManager.IsDeviceReady(device.BluetoothAddress))
+            {
+                _ = _bluetoothManager.ConnectAsync(device.BluetoothAddress);
+            }
         }
 
         if (!startMinimized || (showedInitialSetup && _configService.Current.HasSkippedOnboarding))
@@ -185,6 +191,7 @@ public partial class App : Application
         }
 
         ShutdownMode = ShutdownMode.OnMainWindowClose;
+        _mainViewModel.ShowVoiceShortcutStartupNotice();
         _ = _mainViewModel.AboutVm.CheckForUpdateReminderAsync();
         AppLogger.Info("Application startup sequence completed successfully", "App");
     }

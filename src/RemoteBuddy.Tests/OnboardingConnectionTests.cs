@@ -148,7 +148,7 @@ public class OnboardingConnectionTests
         config.Current.Devices[0].ModelType = RemoteModelType.GoogleG9N9N;
         using var vm = new OnboardingViewModel(config, manager) { CurrentStep = 4, IsDeviceConnected = true };
 
-        vm.NotifyButtonPressed(RemoteButton.Voice);
+        vm.NotifyButtonPressed(RemoteButton.Voice, 0x1234);
         Assert.Contains("已识别语音键", vm.LastPressedButtonName);
         Assert.False(vm.HasButtonTested);
         vm.NextStep();
@@ -161,15 +161,20 @@ public class OnboardingConnectionTests
         Assert.Equal("检测到普通按键活动", vm.LastPressedButtonName);
         Assert.Contains("未提供键码", vm.TruncationWarningMessage);
 
-        vm.NotifyButtonPressed(RemoteButton.Voice);
+        vm.NotifyButtonPressed(RemoteButton.Voice, 0x1234);
         Assert.Contains("已识别语音键", vm.LastPressedButtonName);
         Assert.Contains("未提供键码", vm.TruncationWarningMessage);
 
-        vm.NotifyButtonPressed(RemoteButton.Left);
+        vm.NotifyButtonPressed(RemoteButton.Left, 0);
+        vm.NotifyButtonPressed(RemoteButton.Left, 0x5678);
+        Assert.False(vm.HasButtonTested);
+        Assert.Contains("未提供键码", vm.TruncationWarningMessage);
+
+        vm.NotifyButtonPressed(RemoteButton.Left, 0x1234);
         Assert.Contains("方向左键", vm.LastPressedButtonName);
         Assert.Empty(vm.TruncationWarningMessage);
 
-        vm.NotifyButtonPressed(RemoteButton.Voice);
+        vm.NotifyButtonPressed(RemoteButton.Voice, 0x1234);
         Assert.Contains("方向左键", vm.LastPressedButtonName);
         Assert.True(vm.HasButtonTested);
         Assert.False(vm.SkipOrdinaryButtonTestCommand.CanExecute(null));
@@ -199,13 +204,20 @@ public class OnboardingConnectionTests
     public void ButtonTest_RequiresFreshPressDuringStepFour()
     {
         using var manager = new WinRtBluetoothManager();
-        var vm = new OnboardingViewModel(CreateConfig(), manager);
-        vm.NotifyButtonPressed(RemoteButton.Up);
+        using var vm = new OnboardingViewModel(CreateConfig(), manager) { IsDeviceConnected = true };
+        vm.NotifyButtonPressed(RemoteButton.Up, 0x1234);
         Assert.False(vm.HasButtonTested);
         vm.CurrentStep = 4;
         vm.NextStep();
         Assert.Equal(4, vm.CurrentStep);
-        vm.NotifyButtonPressed(RemoteButton.Ok);
+        vm.NotifyButtonPressed(RemoteButton.Ok, 0);
+        vm.NotifyButtonPressed(RemoteButton.Ok, 0x5678);
+        Assert.False(vm.HasButtonTested);
+        vm.IsDeviceConnected = false;
+        vm.NotifyButtonPressed(RemoteButton.Ok, 0x1234);
+        Assert.False(vm.HasButtonTested);
+        vm.IsDeviceConnected = true;
+        vm.NotifyButtonPressed(RemoteButton.Ok, 0x1234);
         vm.NextStep();
         Assert.Equal(5, vm.CurrentStep);
         vm.PreviousStep();

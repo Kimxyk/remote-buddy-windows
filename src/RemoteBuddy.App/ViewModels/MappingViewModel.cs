@@ -770,27 +770,33 @@ public partial class MappingViewModel : ObservableObject
         UrlTestFeedback = ok ? "已尝试打开目标链接。" : failure ?? "无法打开该链接。";
     }
 
-    public void AddCustomApplication(string executablePath)
+    public void AddCustomApplication(string executablePath, string? applicationUserModelId = null, string? catalogName = null)
     {
         if (IsNativeKeyboardLocked || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
         string normalizedPath = executablePath.Trim();
-        var existing = _config.Current.CustomApplications.FirstOrDefault(a =>
+        var applications = _config.Current.CustomApplications;
+        var existing = applicationUserModelId == null ? null : applications.FirstOrDefault(a =>
+            string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase));
+        existing ??= applications.FirstOrDefault(a => a.ApplicationUserModelId == null &&
             string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
 
         string profileId;
         if (existing != null)
         {
+            if (existing.ApplicationUserModelId == null && applicationUserModelId != null)
+                _config.Update(_ => existing.ApplicationUserModelId = applicationUserModelId);
             profileId = existing.Id;
         }
         else
         {
-            string displayName = Path.GetFileNameWithoutExtension(normalizedPath);
+            string displayName = catalogName ?? Path.GetFileNameWithoutExtension(normalizedPath);
             if (string.IsNullOrWhiteSpace(displayName)) displayName = normalizedPath;
             var profile = new CustomApplicationProfile
             {
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = displayName,
                 ExecutablePath = normalizedPath,
+                ApplicationUserModelId = applicationUserModelId,
                 FocusStrategy = CustomApplicationFocusStrategy.None
             };
             _config.Update(cfg => cfg.CustomApplications.Add(profile));

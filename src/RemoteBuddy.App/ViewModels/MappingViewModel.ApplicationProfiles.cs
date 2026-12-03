@@ -78,8 +78,8 @@ public partial class MappingViewModel
     [RelayCommand]
     public void AddSelectedCustomApplication()
     {
-        if (SelectedCustomApplicationCandidate is { ExecutablePath: { Length: > 0 } path })
-            AddCustomApplication(path);
+        if (SelectedCustomApplicationCandidate is { ExecutablePath: { Length: > 0 } path } application)
+            AddCustomApplication(path, application.ApplicationUserModelId, application.DisplayName);
     }
 
     [RelayCommand]

@@ -62,29 +62,6 @@ public partial class OnboardingWindow : Window
             handled = true;
             return IntPtr.Zero;
         }
-        else if (msg == 0x0319 /* WM_APPCOMMAND */)
-        {
-            if (DataContext is OnboardingViewModel onboardingVm && onboardingVm.CurrentWizardStep == WizardStep.ButtonTest &&
-                !onboardingVm.IsTestingChromecast)
-            {
-                int cmd = ((int)lParam >> 16) & ~0xF000;
-                var appBtn = cmd switch
-                {
-                    1 => RemoteButton.Back,        // APPCOMMAND_BROWSER_BACK
-                    8 => RemoteButton.Mute,        // APPCOMMAND_VOLUME_MUTE
-                    9 => RemoteButton.VolumeDown,  // APPCOMMAND_VOLUME_DOWN
-                    10 => RemoteButton.VolumeUp,   // APPCOMMAND_VOLUME_UP
-                    14 => RemoteButton.PlayPause,  // APPCOMMAND_MEDIA_PLAY_PAUSE
-                    _ => RemoteButton.None
-                };
-                if (appBtn != RemoteButton.None)
-                {
-                    onboardingVm.NotifyButtonPressed(appBtn);
-                    handled = true;
-                    return (IntPtr)1;
-                }
-            }
-        }
         return IntPtr.Zero;
     }
 
@@ -106,44 +83,6 @@ public partial class OnboardingWindow : Window
             vm.PropertyChanged -= OnVmPropertyChanged;
             vm.Dispose();
         }
-    }
-
-    protected override void OnPreviewKeyDown(KeyEventArgs e)
-    {
-        if (DataContext is OnboardingViewModel vm && vm.CurrentWizardStep == WizardStep.ButtonTest &&
-            !vm.IsTestingChromecast)
-        {
-            // Do not swallow Escape or Tab so dialog cancellation and navigation still work.
-            if (e.Key == Key.Escape || e.Key == Key.Tab)
-            {
-                base.OnPreviewKeyDown(e);
-                return;
-            }
-
-            var button = e.Key switch
-            {
-                Key.Up => RemoteButton.Up,
-                Key.Down => RemoteButton.Down,
-                Key.Left => RemoteButton.Left,
-                Key.Right => RemoteButton.Right,
-                Key.Return or Key.Enter or Key.Select or Key.Execute => RemoteButton.Ok,
-                Key.Back or Key.BrowserBack => RemoteButton.Back,
-                Key.Home or Key.BrowserHome => RemoteButton.Home,
-                Key.VolumeUp => RemoteButton.VolumeUp,
-                Key.VolumeDown => RemoteButton.VolumeDown,
-                Key.VolumeMute => RemoteButton.Mute,
-                Key.MediaPlayPause => RemoteButton.PlayPause,
-                _ => RemoteButton.None
-            };
-
-            if (button != RemoteButton.None)
-            {
-                vm.NotifyButtonPressed(button);
-                e.Handled = true;
-                return;
-            }
-        }
-        base.OnPreviewKeyDown(e);
     }
 
     private void OnVoiceShortcutRecordChecked(object sender, RoutedEventArgs e)

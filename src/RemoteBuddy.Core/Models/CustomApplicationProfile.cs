@@ -14,6 +14,7 @@ public class CustomApplicationProfile
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string DisplayName { get; set; } = string.Empty;
     public string ExecutablePath { get; set; } = string.Empty;
+    public string? ApplicationUserModelId { get; set; }
     public CustomApplicationFocusStrategy FocusStrategy { get; set; } = CustomApplicationFocusStrategy.None;
     public string? FocusShortcut { get; set; }
 
@@ -22,6 +23,7 @@ public class CustomApplicationProfile
         Id = Id,
         DisplayName = DisplayName,
         ExecutablePath = ExecutablePath,
+        ApplicationUserModelId = ApplicationUserModelId,
         FocusStrategy = FocusStrategy,
         FocusShortcut = FocusShortcut
     };

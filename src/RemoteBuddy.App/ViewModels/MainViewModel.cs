@@ -17,7 +17,7 @@ namespace RemoteBuddy.App.ViewModels;
 
 public partial class MainViewModel : ObservableObject, IDisposable
 {
-    private record struct ActiveVoiceSession(ulong DeviceAddress, long Token, VoiceTriggerMode TriggerMode, string Shortcut, TargetInputTool Tool, Action? ReleaseAudio, bool ShortcutSent = false);
+    private record struct ActiveVoiceSession(ulong DeviceAddress, long Token, VoiceTriggerMode TriggerMode, string Shortcut, TargetInputTool Tool, bool UsesUsbIp, Action? ReleaseAudio, bool ShortcutSent = false);
 
     private readonly ConfigService _configService;
     private readonly IBluetoothManager _bluetoothManager;
@@ -27,7 +27,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly RemoteVoiceKeyGuard _voiceKeyGuard;
     internal IAppComposerFocus AppComposerFocusForTest { get; set; } = new AppComposerFocus();
     private CancellationTokenSource? _pendingAppFocus;
-    private IUsbKeyboardSender _usbKeyboard = new DoubaoUsbKeyboard();
+    private readonly UsbKeyboardDriverViewModel _usbKeyboardDriver;
     private readonly object _voiceLifecycleLock = new();
     private ActiveVoiceSession? _activeVoiceSession;
     private long _voiceEventSeq;
@@ -37,21 +37,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal Func<bool> IsAdministratorForTest { get; set; } = BluetoothAdapterHelper.IsAdministrator;
     internal Func<string, bool> SendShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
+    internal Func<string, bool> SendVoiceShortcutDownForTest { get; set; } = NativeInputSender.SendShortcutDown;
+    internal Func<string, bool> SendVoiceShortcutUpForTest { get; set; } = NativeInputSender.SendShortcutUp;
+    internal Func<string, bool> SendVoiceShortcutClickForTest { get; set; } = NativeInputSender.SendShortcutClick;
     internal Func<MediaCommand, bool> SendMediaForTest { get; set; } = NativeInputSender.SendMedia;
     internal Func<bool> RestartAsAdministratorForTest { get; set; } = BluetoothAdapterHelper.RestartAppAsAdministrator;
     internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapterForTest { get; set; } = BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
     internal Func<bool>? IsBthPortConfiguredForTest { get; set; }
     internal Func<bool>? IsBthPortJustConfiguredForTest { get; set; }
     internal ActionFeedbackCenter ActionFeedbackCenter { get; }
-    internal IUsbKeyboardSender UsbKeyboardForTest
+    internal IUsbKeyboardSender? UsbKeyboardForTest
     {
-        get => _usbKeyboard;
-        set
-        {
-            if (ReferenceEquals(_usbKeyboard, value)) return;
-            _usbKeyboard.Dispose();
-            _usbKeyboard = value;
-        }
+        get => _usbKeyboardDriver.ReadyKeyboard;
+        set => _usbKeyboardDriver.SetKeyboardForTest(value);
     }
 
     internal enum InputSource { Direct, RawInput, HidReader, Etw }
@@ -209,6 +207,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CancelPendingAppFocus();
             if (_activeOnboardingVm != null)
             {
+                _activeOnboardingVm.UsbKeyboardDriver = null;
                 _activeOnboardingVm.PropertyChanged -= OnOnboardingPropertyChanged;
                 if (_activeOnboardingVm.IsCompleted && _activeOnboardingVm.Mode != WizardMode.DeviceOnly)
                     ClearTemporaryVoiceShortcut();
@@ -216,10 +215,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _activeOnboardingVm = value;
             if (_activeOnboardingVm != null)
             {
+                _activeOnboardingVm.UsbKeyboardDriver = _usbKeyboardDriver;
                 _activeOnboardingVm.PropertyChanged += OnOnboardingPropertyChanged;
             }
             ResetGestures();
             RefreshInputSources();
+            UpdateUsbKeyboardRequirement();
             UpdateVoiceKeyGuard();
             if (value == null) ApplyPendingTemporaryVoiceShortcut();
         }
@@ -241,6 +242,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnOnboardingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) UpdateUsbKeyboardRequirement();
         if (args.PropertyName is nameof(OnboardingViewModel.CurrentStep)
             or nameof(OnboardingViewModel.ShortcutText)
             or nameof(OnboardingViewModel.SelectedTool)
@@ -248,6 +250,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             UpdateVoiceKeyGuard();
         }
+    }
+
+    private void UpdateUsbKeyboardRequirement()
+    {
+        var tool = ActiveOnboardingVm is { Mode: WizardMode.Full or WizardMode.Integration } onboarding
+            ? onboarding.SelectedTool
+            : _configService.Current.InputTool.Tool;
+        _usbKeyboardDriver.IsRequired = InputToolConfig.UsesUsbIp(tool);
+    }
+
+    internal void ShowVoiceShortcutStartupNotice()
+    {
+        if (!_configService.Current.InputTool.UsesUsbIpShortcut || IsAdministratorForTest() || HasWarningBanner)
+            return;
+
+        _activeWarningKind = WarningKind.UsbKeyboard;
+        WarningBannerMessage = "当前以普通用户权限运行。使用豆包语音前，请以管理员身份重启并准备 USB/IP 虚拟键盘。其他遥控器功能仍可使用。";
+        WarningBannerActionText = "以管理员身份重启";
     }
 
     public bool IsMainWindowActive { get; set; }
@@ -278,6 +298,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
         _voiceKeyGuard = new RemoteVoiceKeyGuard(() =>
+            _voiceKeyGuardOwnerAddress != 0 &&
             _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
 
@@ -287,7 +308,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CommonPhrasesVm = new CommonPhrasesViewModel(_commonPhraseStore, () => MappingVm.SelectedDevice?.ModelType, () => Navigate("Mapping"));
         DevicesVm.DevicesChanged += OnDevicesChanged;
         IntegrationsVm = new IntegrationsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
-        EnvironmentVm = new EnvironmentViewModel();
+        _usbKeyboardDriver = new UsbKeyboardDriverViewModel(
+            () => IsAdministratorForTest(), FinishUsbKeyboardVoiceSession, restartAsAdministrator: RestartAsAdministrator);
+        EnvironmentVm = new EnvironmentViewModel { UsbKeyboardDriver = _usbKeyboardDriver };
+        UpdateUsbKeyboardRequirement();
         EnvironmentVm.RetryEtwCaptureAction = RetryEtwCapture;
         AppIntegrationVm = new AppIntegrationViewModel(_configService);
         AppIntegrationVm.SettingsChanged += CancelPendingAppFocus;
@@ -393,7 +417,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         switch (_activeWarningKind)
         {
             case WarningKind.UsbKeyboard:
-                RestartAsAdministrator();
+                if (IsAdministratorForTest()) Navigate("Permissions");
+                else RestartAsAdministrator();
                 break;
             case WarningKind.Audio:
                 Navigate("Permissions");
@@ -1072,15 +1097,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             UpdateVoiceKeyGuard();
-            // ATVV is itself a verified remote source. Some Windows BLE HID
-            // paths do not deliver a source-bearing F5 Raw Input event, so
-            // relying solely on PhysicalVoiceKeyPressed leaves F5 held when
-            // the IME chord is injected.
-            _voiceKeyGuardOwnerAddress = owner;
-            _voiceKeyGuard.Arm();
+            // RC003 can emit a native F5 without a source-bearing Raw Input
+            // event. Scope the fallback to the verified affected model.
+            if (NeedsPhysicalF5Guard(owner))
+            {
+                _voiceKeyGuardOwnerAddress = owner;
+                _voiceKeyGuard.Arm();
+            }
             var currentConfig = GetEffectiveInputToolConfig();
-            var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut, currentConfig.Tool, releaseAudio);
+            var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut,
+                currentConfig.Tool, currentConfig.UsesUsbIpShortcut, releaseAudio);
             _activeVoiceSession = session;
+            ActiveOnboardingVm?.BeginTranscriptionTrial();
             AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
             if (ActiveOnboardingVm == null &&
                 AppComposerFocusForTest.Capture(_configService.Current.AppIntegrations) is { } target)
@@ -1162,9 +1190,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RunOnUi(() =>
         {
             var device = KnownRemotes().FirstOrDefault(d => d.BluetoothAddress == resolved);
-            if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.ButtonTest } onboarding &&
-                (onboarding.SelectedDevice?.BluetoothAddress == resolved || (resolved == 0 && onboarding.SelectedDevice != null)))
-                onboarding.NotifyButtonPressed(RemoteButton.Voice);
+            if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.ButtonTest } onboarding)
+                onboarding.NotifyButtonPressed(RemoteButton.Voice, resolved);
             else if (ActiveOnboardingVm == null && device != null)
                 ShowMappingPress(RemoteButton.Voice, true, device);
         });
@@ -1264,18 +1291,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ulong source = _rawAddresses.GetValueOrDefault(handle);
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
-        if (source != 0 && (owner == 0 || source == owner))
+        if (NeedsPhysicalF5Guard(source) && (owner == 0 || source == owner))
         {
             _voiceKeyGuardOwnerAddress = source;
             _voiceKeyGuard.Arm();
         }
     }
 
+    internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
+        KnownRemotes().Any(device => device.BluetoothAddress == address &&
+            device.ModelType == RemoteModelType.XiaomiRC003);
+
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
-        ulong address = handle == IntPtr.Zero ? _bluetoothManager.ConnectedDeviceAddress :
-            _rawAddresses.GetValueOrDefault(handle);
-        HandleDeviceButton(address, button, isDown, InputSource.RawInput);
+        if (handle != IntPtr.Zero && _rawAddresses.TryGetValue(handle, out ulong address))
+            HandleDeviceButton(address, button, isDown, InputSource.RawInput);
     }
 
     internal void HandleDeviceButton(ulong address, RemoteButton button, bool isDown, InputSource source = InputSource.Direct)
@@ -1313,7 +1343,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
             LogButtonRoute("routed to wizard");
-            if (isDown) onboarding.NotifyButtonPressed(button);
+            if (isDown) onboarding.NotifyButtonPressed(button, address);
             if (button != RemoteButton.Voice || onboarding.CurrentWizardStep is not
                 (WizardStep.AudioTest or WizardStep.TranscriptionVerify)) return;
         }
@@ -1325,27 +1355,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _dedup[address] = deviceDedup;
         }
         bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
-        if (ButtonActionCatalog.IsDirectional(button))
+        if (wasDown == isDown)
         {
-            if (wasDown == isDown)
-            {
-                LogButtonRoute("duplicate direction edge");
-                return;
-            }
+            LogButtonRoute("duplicate edge");
+            return;
         }
-        else if (deviceDedup.TryGetValue((button, isDown), out var last))
+        // Duplicate reports can arrive as a complete second burst after the first
+        // source has released. Filter that second press, but every accepted press
+        // must be allowed to end even when only a different source sees its release.
+        if (isDown && !ButtonActionCatalog.IsDirectional(button) &&
+            deviceDedup.TryGetValue((button, true), out var last) &&
+            last.Source != source && now - last.Time < 150)
         {
-            long elapsed = now - last.Time;
-            if (last.Source != source && elapsed < 150)
-            {
-                LogButtonRoute("duplicate from another input source");
-                return;
-            }
-            if (last.Source == source && wasDown == isDown && elapsed < 60)
-            {
-                LogButtonRoute("repeated report");
-                return;
-            }
+            LogButtonRoute("duplicate press from another input source");
+            return;
         }
         deviceDedup[(button, isDown)] = (now, source);
         _buttonLogicalDown[(address, button)] = isDown;
@@ -1585,7 +1608,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             result = await focus.FocusAsync(target, IsVoiceLive, cancellation.Token)
                 .WaitAsync(AppComposerFocus.FocusTimeout, cancellation.Token);
-            if (cancellation.IsCancellationRequested) return;
+            if (cancellation.IsCancellationRequested)
+            {
+                StopUndispatchedVoiceSession(session);
+                return;
+            }
         }
         catch (TimeoutException)
         {
@@ -1594,6 +1621,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+            StopUndispatchedVoiceSession(session);
+            return;
+        }
+        catch (Exception error)
+        {
+            AppLogger.Error("Could not prepare the target for voice input", error, "MainViewModel");
+            StopUndispatchedVoiceSession(session);
             return;
         }
         finally
@@ -1606,7 +1640,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             result = AppFocusResult.ForegroundChanged;
 
         AppLogger.Info($"Application integration focus: app={target.IntegrationId}, result={result}", "MainViewModel");
-        if (result != AppFocusResult.ForegroundChanged && IsVoiceLive())
+        if (result == AppFocusResult.ForegroundChanged)
+        {
+            if (StopUndispatchedVoiceSession(session))
+                ActionFeedbackCenter.RecordFailure("voice_shortcut", "语音输入", "前台应用已切换，请在目标应用中重试。");
+        }
+        else if (IsVoiceLive())
             StartVoiceShortcut(session);
 
         bool IsVoiceLive()
@@ -1625,59 +1664,102 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
         }
-        _voiceKeyGuard.BeginUsbShortcutHold(session.Shortcut, session.TriggerMode == VoiceTriggerMode.HoldToTalk);
+        if (_voiceKeyGuardOwnerAddress != 0 && _voiceKeyGuardOwnerAddress == session.DeviceAddress)
+        {
+            if (session.UsesUsbIp)
+                _voiceKeyGuard.BeginUsbShortcutHold(session.Shortcut, session.TriggerMode == VoiceTriggerMode.HoldToTalk);
+            else if (session.TriggerMode == VoiceTriggerMode.HoldToTalk)
+                _voiceKeyGuard.BeginShortcutHold(session.Shortcut);
+        }
         var (shortcutSent, failureReason) = SendVoiceShortcut(session);
         if (shortcutSent) session.ReleaseAudio?.Invoke();
         else _voiceKeyGuard.EndShortcutHold();
         _activeVoiceSession = session with { ShortcutSent = shortcutSent };
         if (ActiveOnboardingVm is { CurrentWizardStep: WizardStep.TranscriptionVerify } activeOnboarding)
             activeOnboarding.RecordVoiceShortcutDispatch(shortcutSent, failureReason);
+        if (!shortcutSent) StopUndispatchedVoiceSession(session);
+    }
+
+    private bool StopUndispatchedVoiceSession(ActiveVoiceSession session)
+    {
+        lock (_voiceLifecycleLock)
+        {
+            if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token ||
+                !_bluetoothManager.IsStreaming) return false;
+            _ = session.DeviceAddress == 0
+                ? _bluetoothManager.StopVoiceSessionAsync()
+                : _bluetoothManager.StopVoiceSessionAsync(session.DeviceAddress);
+            return true;
+        }
     }
 
     private (bool Sent, string? FailureReason) SendVoiceShortcut(ActiveVoiceSession session)
     {
-        bool administrator = IsAdministratorForTest();
-        bool sent = administrator && (session.TriggerMode == VoiceTriggerMode.HoldToTalk
-            ? _usbKeyboard.SendDown(session.Shortcut)
-            : _usbKeyboard.SendClick(session.Shortcut));
-        AppLogger.Info($"USB/IP voice shortcut start: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Admin={administrator}, Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
-        if (!sent)
+        bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
+        bool administrator = session.UsesUsbIp && IsAdministratorForTest();
+        var usbKeyboard = administrator ? _usbKeyboardDriver.ReadyKeyboard : null;
+        bool sent = session.UsesUsbIp
+            ? usbKeyboard != null && (hold ? usbKeyboard.SendDown(session.Shortcut) : usbKeyboard.SendClick(session.Shortcut))
+            : hold ? SendVoiceShortcutDownForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
+        string backend = session.UsesUsbIp ? "USB/IP" : "SendInput";
+        AppLogger.Info($"{backend} voice shortcut start: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
+        if (sent)
         {
-            string message = administrator
-                ? "USB/IP 虚拟键盘未能发送语音快捷键。请检查驱动状态或快捷键格式，然后重试。"
-                : "操作失败，发送语音快捷键可能需要以管理员身份运行 Remote Buddy（USB/IP 虚拟键盘需要管理员权限）。";
+            if (_activeWarningKind == WarningKind.UsbKeyboard) DismissWarningBanner();
+            return (true, null);
+        }
+
+        string message = session.UsesUsbIp
+            ? !administrator
+                ? "USB/IP 虚拟键盘需要管理员权限，请以管理员身份重新启动 Remote Buddy。"
+                : usbKeyboard == null
+                    ? "请先在「权限与驱动」或向导中准备并启用 USB/IP 虚拟键盘。"
+                    : "USB/IP 虚拟键盘未能发送语音快捷键，请检查驱动状态后重试。"
+            : "Windows 未能发送语音快捷键，请检查目标窗口权限与快捷键设置。";
+        string? recoveryText = session.UsesUsbIp ? administrator ? "打开权限与驱动" : "以管理员身份重启" : null;
+        if (session.UsesUsbIp)
+        {
+            _usbKeyboardDriver.RefreshReadiness();
             _activeWarningKind = WarningKind.UsbKeyboard;
             WarningBannerMessage = message;
-            WarningBannerActionText = administrator ? string.Empty : "以管理员身份重启";
-            ActionFeedbackCenter.RecordFailure(
-                actionId: "voice_shortcut",
-                actionName: "语音输入",
-                reason: message,
-                recoveryActionText: administrator ? null : "以管理员身份重启",
-                recoveryAction: administrator ? null : RestartAsAdministrator);
-            return (false, message);
+            WarningBannerActionText = recoveryText ?? string.Empty;
         }
-        else if (_activeWarningKind == WarningKind.UsbKeyboard)
-        {
-            DismissWarningBanner();
-        }
-        return (true, null);
+        ActionFeedbackCenter.RecordFailure(
+            actionId: "voice_shortcut",
+            actionName: "语音输入",
+            reason: message,
+            recoveryActionText: recoveryText,
+            recoveryAction: session.UsesUsbIp ? ExecuteWarningBannerAction : null);
+        return (false, message);
     }
 
     private void EndVoiceShortcut(ActiveVoiceSession session)
     {
         if (!session.ShortcutSent) return;
-        bool sent = session.TriggerMode == VoiceTriggerMode.HoldToTalk
-            ? _usbKeyboard.Release()
-            : _usbKeyboard.SendClick(session.Shortcut);
-        AppLogger.Info($"USB/IP voice shortcut end: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
+        bool hold = session.TriggerMode == VoiceTriggerMode.HoldToTalk;
+        var usbKeyboard = session.UsesUsbIp ? _usbKeyboardDriver.ReadyKeyboard : null;
+        bool sent = session.UsesUsbIp
+            ? usbKeyboard != null && (hold ? usbKeyboard.Release() : usbKeyboard.SendClick(session.Shortcut))
+            : hold ? SendVoiceShortcutUpForTest(session.Shortcut) : SendVoiceShortcutClickForTest(session.Shortcut);
+        string backend = session.UsesUsbIp ? "USB/IP" : "SendInput";
+        AppLogger.Info($"{backend} voice shortcut end: Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}', Success={sent}, addr=0x{session.DeviceAddress:X12}", "MainViewModel");
         if (!sent)
         {
             ActionFeedbackCenter.RecordFailure(
                 actionId: "voice_shortcut_end",
                 actionName: "结束语音输入",
-                reason: "USB/IP 虚拟键盘未能释放语音快捷键，请检查驱动状态后重试。");
+                reason: $"{backend} 未能释放语音快捷键，请检查键盘状态后重试。");
+            if (session.UsesUsbIp) _usbKeyboardDriver.RefreshReadiness();
         }
+    }
+
+    private void FinishUsbKeyboardVoiceSession()
+    {
+        if (_activeVoiceSession is not { UsesUsbIp: true } session) return;
+        ReleaseHeldVoiceShortcut();
+        _ = session.DeviceAddress == 0
+            ? _bluetoothManager.StopVoiceSessionAsync()
+            : _bluetoothManager.StopVoiceSessionAsync(session.DeviceAddress);
     }
 
     internal Func<IntPtr, string?> RawDevicePathResolverForTest { get; set; } = RawInputReceiver.GetDevicePath;
@@ -2109,7 +2191,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ClearTemporaryVoiceShortcut();
         ReleaseHeldVoiceShortcut();
         CloseCommonPhraseOverlay();
-        _usbKeyboard.Dispose();
+        _usbKeyboardDriver.Dispose();
         _voiceKeyGuard.Dispose();
         ResetGestures();
         GeneralVm.PreferencesChanged -= OnGeneralPreferencesChanged;
@@ -2120,6 +2202,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_activeOnboardingVm != null)
         {
             _activeOnboardingVm.PropertyChanged -= OnOnboardingPropertyChanged;
+            _activeOnboardingVm.UsbKeyboardDriver = null;
             _activeOnboardingVm = null;
         }
         GeneralVm.Dispose();

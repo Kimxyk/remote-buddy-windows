@@ -554,6 +554,8 @@ public partial class IntegrationsViewModel : ObservableObject
 
 public partial class EnvironmentViewModel : ObservableObject
 {
+    public UsbKeyboardDriverViewModel? UsbKeyboardDriver { get; init; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DriverStatusBadgeText))]
     [NotifyPropertyChangedFor(nameof(DriverStatusBadgeColor))]

@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-release-${{ github.ref }}
+  group: windows-release-${{ github.event_name }}-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -99,7 +100,7 @@ jobs:
             }
           }
           finally { $zip.Dispose() }
-          scripts/Test-WindowsReleasePackage.ps1 -Package $zipPath -ExtractTo (Join-Path $env:RUNNER_TEMP 'windows-release-smoke')
+          scripts/Test-WindowsReleasePackage.ps1 -Package $zipPath -ExtractTo (Join-Path $env:RUNNER_TEMP 'windows-release-smoke') -TestNormalStartup
           $sourceZip = "dist/release/Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_source.zip"
           scripts/New-WindowsSourcePackage.ps1 -ReleaseTag "${{ env.RELEASE_TAG }}" -BinaryPackage $zipPath -Destination $sourceZip
           @($zipPath, $sourceZip) | ForEach-Object {
@@ -132,38 +133,74 @@ jobs:
           name: Windows-release-x64
           path: release
 
-      - name: Publish immutable GitHub Release
+      - name: Publish verified GitHub Release
         shell: bash
         env:
           RELEASE_COMMIT: ${{ github.sha }}
         run: |
-          if release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG"); then
-            existing_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
-            [[ "$existing_commit" == "$RELEASE_COMMIT" ]] || {
-              echo "::error::Release $RELEASE_TAG already refers to a different commit."
-              exit 1
-            }
-            files=(release/*)
-            [[ $(jq '.assets | length' <<< "$release") == "${#files[@]}" ]] || {
-              echo "::error::Release $RELEASE_TAG has a different set of assets."
-              exit 1
-            }
-            for file in "${files[@]}"; do
-              name=$(basename "$file")
-              read -r digest _ < <(sha256sum "$file")
-              old_digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' <<< "$release")
-              [[ "$old_digest" == "sha256:$digest" ]] || {
-                echo "::error::Release $RELEASE_TAG already has different or unverifiable bytes for $name."
-                exit 1
-              }
-            done
-            echo "Release $RELEASE_TAG already contains the same assets."
-          else
-            gh release create "$RELEASE_TAG" release/* \
-              --target "$RELEASE_COMMIT" \
+          tag_ref="refs/tags/$RELEASE_TAG"
+          remote_refs=$(git ls-remote "https://github.com/$GH_REPO.git" "$tag_ref" "$tag_ref^{}")
+          if [[ -z "$remote_refs" ]]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="$tag_ref" -f sha="$RELEASE_COMMIT" >/dev/null
+          fi
+
+          existing_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          [[ "$existing_commit" == "$RELEASE_COMMIT" ]] || {
+            echo "::error::Tag $RELEASE_TAG refers to a different commit."
+            exit 1
+          }
+
+          find_release() {
+            # The release-by-tag endpoint is documented for published releases.
+            gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" |
+              jq -c --arg tag "$RELEASE_TAG" '
+                [ .[][] | select(.tag_name == $tag) ] |
+                if length > 1 then error("multiple releases for tag " + $tag) else .[0] end'
+          }
+
+          files=(release/*)
+          release=$(find_release)
+          if [[ "$release" == null ]]; then
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --draft \
+              --verify-tag \
               --title "Remote Buddy (Windows) $RELEASE_TAG" \
               --generate-notes \
               --notes "Remote Buddy for Windows automated release $RELEASE_TAG."
+            release=$(find_release)
+          else
+            echo "Verifying existing release $RELEASE_TAG."
+          fi
+          release_id=$(jq -er '.id | numbers' <<< "$release")
+
+          if [[ $(jq '.assets | length' <<< "$release") != "${#files[@]}" ]]; then
+            echo "::error::Release $RELEASE_TAG has a different set of assets."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            name=$(basename "$file")
+            read -r digest _ < <(sha256sum "$file")
+            remote_digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest' <<< "$release")
+            if [[ "$remote_digest" != "sha256:$digest" ]]; then
+              echo "::error::Release $RELEASE_TAG has different or unverifiable bytes for $name."
+              exit 1
+            fi
+          done
+
+          if [[ $(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha) != "$RELEASE_COMMIT" ]]; then
+            echo "::error::Tag $RELEASE_TAG changed during verification."
+            exit 1
+          fi
+
+          if jq -e '.draft == true' <<< "$release" >/dev/null; then
+            release=$(gh api --method PATCH "repos/$GH_REPO/releases/$release_id" -F draft=false)
+          fi
+          if ! jq -e '.draft == false' <<< "$release" >/dev/null; then
+            echo "::error::Release $RELEASE_TAG is still a draft."
+            exit 1
+          fi
+          if ! jq -e '.immutable == true' <<< "$release" >/dev/null; then
+            echo "::warning::GitHub immutable releases are disabled for $RELEASE_TAG. Enable release immutability in repository settings for future releases."
           fi
 
       - name: Notify the website after publication

@@ -19,6 +19,7 @@ public interface ICommonPhraseInserter
     CommonPhraseTarget? CaptureTarget();
     bool IsTargetActive(CommonPhraseTarget target);
     bool InsertText(string text, CommonPhraseTarget? expectedTarget = null);
+    void RestorePendingClipboard();
 }
 
 internal sealed record ClipboardFormatEntry(uint Format, byte[] Data);
@@ -27,10 +28,17 @@ internal sealed record ClipboardSnapshot(IReadOnlyList<ClipboardFormatEntry> Ent
 
 internal sealed record ClipboardPasteLease(ClipboardSnapshot? OriginalSnapshot, uint Sequence);
 
+internal enum ClipboardRestoreStatus
+{
+    Restored,
+    Replaced,
+    Retry
+}
+
 internal interface IClipboardAccess
 {
     bool TryWriteTextWithSnapshot(string text, ClipboardPasteLease? previousLease, out ClipboardPasteLease? lease);
-    bool TryRestoreSnapshotIfUnchanged(ClipboardSnapshot? snapshot, uint expectedSequence);
+    ClipboardRestoreStatus RestoreSnapshotIfUnchanged(ClipboardPasteLease lease, out uint sequence);
 }
 
 /// <summary>
@@ -40,6 +48,8 @@ internal interface IClipboardAccess
 public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
 {
     internal static readonly TimeSpan DefaultRestoreDelay = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan RetryRestoreDelay = TimeSpan.FromMilliseconds(150);
+    private const int MaxRestoreRetries = 4;
 
     private readonly IClipboardAccess _clipboard;
     private readonly Func<bool> _sendPasteShortcut;
@@ -95,16 +105,18 @@ public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
         string normalized = NormalizeClipboardText(text);
         lock (_pasteLock)
         {
-            if (!_clipboard.TryWriteTextWithSnapshot(normalized, _pendingRestore, out var lease) || lease == null)
+            bool written = _clipboard.TryWriteTextWithSnapshot(normalized, _pendingRestore, out var lease);
+            if (lease != null) _pendingRestore = lease;
+            if (!written || lease == null)
             {
+                if (lease != null) RestoreClipboard(lease, MaxRestoreRetries);
                 AppLogger.Warn("Common phrase insertion aborted: failed to write text to clipboard", "CommonPhraseInserter");
                 return false;
             }
 
-            _pendingRestore = lease;
             if (expectedTarget != null && !IsTargetActive(expectedTarget))
             {
-                RestoreClipboard(lease);
+                RestoreClipboard(lease, MaxRestoreRetries);
                 AppLogger.Info("Common phrase insertion cancelled: foreground target changed before paste", "CommonPhraseInserter");
                 return false;
             }
@@ -112,41 +124,61 @@ public sealed class WindowsCommonPhraseInserter : ICommonPhraseInserter
             bool pasted = _sendPasteShortcut();
             if (!pasted)
             {
-                RestoreClipboard(lease);
+                RestoreClipboard(lease, MaxRestoreRetries);
                 AppLogger.Warn("Common phrase insertion aborted: Ctrl+V dispatch failed", "CommonPhraseInserter");
                 return false;
             }
 
-            _scheduleRestore(_restoreDelay, () =>
-            {
-                lock (_pasteLock)
-                {
-                    RestoreClipboard(lease);
-                }
-            });
+            ScheduleRestore(lease, _restoreDelay, MaxRestoreRetries);
             return true;
         }
     }
 
-    private void RestoreClipboard(ClipboardPasteLease lease)
+    public void RestorePendingClipboard()
+    {
+        lock (_pasteLock)
+        {
+            if (_pendingRestore is { } lease) RestoreClipboard(lease, 0);
+        }
+    }
+
+    private void ScheduleRestore(ClipboardPasteLease lease, TimeSpan delay, int retries)
+    {
+        _scheduleRestore(delay, () =>
+        {
+            lock (_pasteLock)
+            {
+                RestoreClipboard(lease, retries);
+            }
+        });
+    }
+
+    private void RestoreClipboard(ClipboardPasteLease lease, int retries)
     {
         if (!ReferenceEquals(_pendingRestore, lease)) return;
 
-        _pendingRestore = null;
-        _clipboard.TryRestoreSnapshotIfUnchanged(lease.OriginalSnapshot, lease.Sequence);
+        var status = _clipboard.RestoreSnapshotIfUnchanged(lease, out uint sequence);
+        if (status != ClipboardRestoreStatus.Retry)
+        {
+            _pendingRestore = null;
+            return;
+        }
+
+        // A partial write has its own sequence. Keep the original snapshot
+        // while the clipboard still belongs to this paste, including between pastes.
+        var retryLease = lease with { Sequence = sequence };
+        _pendingRestore = retryLease;
+        if (retries > 0) ScheduleRestore(retryLease, RetryRestoreDelay, retries - 1);
+        else AppLogger.Warn("Could not restore the clipboard after inserting a common phrase.", "CommonPhraseInserter");
     }
 
     private static void ScheduleRestoreDefault(TimeSpan delay, Action callback)
     {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
         _ = Task.Delay(delay).ContinueWith(_ =>
         {
-            try
-            {
-                callback();
-            }
-            catch
-            {
-            }
+            if (dispatcher is { HasShutdownStarted: false })
+                dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, callback);
         }, TaskScheduler.Default);
     }
 
@@ -334,9 +366,9 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
             if (!EmptyClipboard()) return false;
             if (!TrySetUnicodeText(text))
             {
-                if (snapshot is { Entries.Count: > 0 } && EmptyClipboard())
+                if (snapshot is { Entries.Count: > 0 } && !TryRestoreEntriesLocked(snapshot))
                 {
-                    TryRestoreEntriesLocked(snapshot);
+                    lease = new ClipboardPasteLease(snapshot, GetClipboardSequenceNumber());
                 }
                 return false;
             }
@@ -351,24 +383,27 @@ internal sealed class Win32ClipboardAccess : IClipboardAccess
         }
     }
 
-    public bool TryRestoreSnapshotIfUnchanged(ClipboardSnapshot? snapshot, uint expectedSequence)
+    public ClipboardRestoreStatus RestoreSnapshotIfUnchanged(ClipboardPasteLease lease, out uint sequence)
     {
-        if (GetClipboardSequenceNumber() != expectedSequence) return false;
+        sequence = lease.Sequence;
+        if (GetClipboardSequenceNumber() != sequence) return ClipboardRestoreStatus.Replaced;
 
-        nint ownerHwnd = GetValidOwnerHwnd();
-        if (ownerHwnd == 0) return false;
-
-        if (!TryOpenClipboardWithRetry(ownerHwnd)) return false;
+        // The paste already established an owner. A background restore must
+        // never wait for the dispatcher while holding the paste lock.
+        nint ownerHwnd = Volatile.Read(ref _cachedOwnerHwnd);
+        if (ownerHwnd == 0 || !IsWindow(ownerHwnd) || !TryOpenClipboardWithRetry(ownerHwnd))
+            return ClipboardRestoreStatus.Retry;
         try
         {
-            if (GetClipboardSequenceNumber() != expectedSequence) return false;
-            if (!EmptyClipboard()) return false;
+            if (GetClipboardSequenceNumber() != sequence) return ClipboardRestoreStatus.Replaced;
+            if (!EmptyClipboard()) return ClipboardRestoreStatus.Retry;
 
-            if (snapshot is { Entries.Count: > 0 })
+            if (lease.OriginalSnapshot is { Entries.Count: > 0 } snapshot && !TryRestoreEntriesLocked(snapshot))
             {
-                return TryRestoreEntriesLocked(snapshot);
+                sequence = GetClipboardSequenceNumber();
+                return ClipboardRestoreStatus.Retry;
             }
-            return true;
+            return ClipboardRestoreStatus.Restored;
         }
         finally
         {

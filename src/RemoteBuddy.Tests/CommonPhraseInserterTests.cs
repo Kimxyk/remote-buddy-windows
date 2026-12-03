@@ -15,6 +15,8 @@ public class CommonPhraseInserterTests
         public uint Sequence { get; private set; } = 1;
         public List<string> WrittenTexts { get; } = [];
         public int RestoreCalls { get; private set; }
+        public int RetryResponses { get; set; }
+        public bool PartiallyRestore { get; set; }
 
         public void SetText(string text) =>
             CurrentSnapshot = new ClipboardSnapshot([new ClipboardFormatEntry(13, System.Text.Encoding.Unicode.GetBytes(text + "\0"))]);
@@ -46,13 +48,24 @@ public class CommonPhraseInserterTests
             return true;
         }
 
-        public bool TryRestoreSnapshotIfUnchanged(ClipboardSnapshot? snapshot, uint expectedSequence)
+        public ClipboardRestoreStatus RestoreSnapshotIfUnchanged(ClipboardPasteLease lease, out uint sequence)
         {
             RestoreCalls++;
-            if (Sequence != expectedSequence) return false;
-            CurrentSnapshot = snapshot;
+            sequence = Sequence;
+            if (Sequence != lease.Sequence) return ClipboardRestoreStatus.Replaced;
+            if (RetryResponses > 0)
+            {
+                RetryResponses--;
+                if (PartiallyRestore)
+                {
+                    CurrentSnapshot = new ClipboardSnapshot([lease.OriginalSnapshot!.Entries[0]]);
+                    sequence = ++Sequence;
+                }
+                return ClipboardRestoreStatus.Retry;
+            }
+            CurrentSnapshot = lease.OriginalSnapshot;
             Sequence++;
-            return true;
+            return ClipboardRestoreStatus.Restored;
         }
 
         public void SimulateExternalWrite(string text)
@@ -146,6 +159,59 @@ public class CommonPhraseInserterTests
 
         pendingRestore!();
         Assert.Equal("user copied something else", clipboard.CurrentText);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void InsertText_AfterRestoreFailure_RetainsOriginalMultiFormatSnapshot(bool partial, bool pasteAgain)
+    {
+        var original = new ClipboardSnapshot(
+        [
+            new ClipboardFormatEntry(15, [1, 2, 3, 4]),
+            new ClipboardFormatEntry(8, [5, 6, 7, 8])
+        ]);
+        var clipboard = new FakeClipboardAccess
+        {
+            CurrentSnapshot = original,
+            RetryResponses = 1,
+            PartiallyRestore = partial
+        };
+        var scheduled = new Queue<Action>();
+        var inserter = new WindowsCommonPhraseInserter(
+            clipboard, () => true, () => null, _ => true, (_, restore) => scheduled.Enqueue(restore));
+
+        Assert.True(inserter.InsertText("first"));
+        scheduled.Dequeue()();
+        Assert.NotSame(original, clipboard.CurrentSnapshot);
+
+        if (pasteAgain) Assert.True(inserter.InsertText("second"));
+        while (scheduled.TryDequeue(out var restore)) restore();
+
+        Assert.Equal(2, clipboard.RestoreCalls);
+        Assert.Same(original, clipboard.CurrentSnapshot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestorePendingClipboard_OnExit_PreservesLatestUserContent(bool externalWrite)
+    {
+        var clipboard = new FakeClipboardAccess { CurrentText = "original", RetryResponses = 1 };
+        var scheduled = new Queue<Action>();
+        var inserter = new WindowsCommonPhraseInserter(
+            clipboard, () => true, () => null, _ => true, (_, restore) => scheduled.Enqueue(restore));
+
+        Assert.True(inserter.InsertText("temporary phrase"));
+        scheduled.Dequeue()();
+        if (externalWrite) clipboard.SimulateExternalWrite("new user copy");
+
+        inserter.RestorePendingClipboard();
+        scheduled.Dequeue()();
+        Assert.Equal(2, clipboard.RestoreCalls);
+        Assert.Equal(externalWrite ? "new user copy" : "original", clipboard.CurrentText);
     }
 
     [Fact]

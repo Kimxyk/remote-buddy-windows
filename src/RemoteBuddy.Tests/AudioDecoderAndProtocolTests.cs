@@ -5,12 +5,26 @@ using RemoteBuddy.Core.Audio;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Platform.Windows.Bluetooth;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
 
 public class AudioDecoderAndProtocolTests
 {
+    [Fact]
+    public void WinRtBluetoothManager_BatteryUpdatesRequireCurrentSubscriptionAndConnection()
+    {
+        var oldCharacteristic = new object();
+        var nextCharacteristic = new object();
+
+        Assert.False(WinRtBluetoothManager.IsCurrentBatterySource(1, null, 0, oldCharacteristic));
+        Assert.False(WinRtBluetoothManager.IsCurrentBatterySource(2, nextCharacteristic, 0, oldCharacteristic));
+        Assert.False(WinRtBluetoothManager.IsCurrentBatterySource(2, nextCharacteristic, 2, oldCharacteristic));
+        Assert.False(WinRtBluetoothManager.IsCurrentBatterySource(2, nextCharacteristic, 0, nextCharacteristic));
+        Assert.True(WinRtBluetoothManager.IsCurrentBatterySource(2, nextCharacteristic, 2, nextCharacteristic));
+    }
+
     [Fact]
     public void WeChatShortcut_ParsesModifierOnlyChord_AndRejectsUnknownTokens()
     {

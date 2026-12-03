@@ -560,4 +560,61 @@ public class MappingDeviceTests
         public Task<bool> StopVoiceSessionAsync() => Task.FromResult(false);
         public void Dispose() { }
     }
+    [Fact]
+    public void AddApplicationMapping_RefreshesApplicationScopes()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-scope-{Guid.NewGuid():N}.json"));
+        var device = new RemoteDevice
+        {
+            Id = "g9",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
+
+        var vm = new MappingViewModel(config);
+        Assert.Single(vm.ApplicationScopes);
+
+        vm.AddApplicationMapping(@"C://Program Files//Google//Chrome//Application//chrome.exe");
+
+        Assert.Equal(2, vm.ApplicationScopes.Count);
+        Assert.Equal("chrome", vm.ApplicationScopes[1].Label);
+        Assert.True(vm.IsApplicationMapping);
+        Assert.Equal("chrome", vm.SelectedApplicationScope?.Label);
+    }
+    [Fact]
+    public void AddApplicationMapping_AfterWizardResave_RefreshesApplicationScopes()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-scope-wizard-{Guid.NewGuid():N}.json"));
+        var device = new RemoteDevice
+        {
+            Id = "4754514CA28D",
+            BluetoothAddress = 78427466801805,
+            Name = "Chromecast Remote",
+            ModelType = RemoteModelType.GoogleG9N9N,
+            Mappings = RemoteDevice.CreateDefaultMappings(RemoteModelType.GoogleG9N9N)
+        };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
+
+        var vm = new MappingViewModel(config);
+
+        // Simulate the wizard reconnecting with a freshly discovered device object.
+        var wizardDevice = new RemoteDevice
+        {
+            Id = device.Id,
+            BluetoothAddress = device.BluetoothAddress,
+            Name = device.Name,
+            ModelType = device.ModelType
+        };
+        Assert.True(config.TrySaveOnboarding(null, wizardDevice, true, out var saved));
+        vm.SyncSelectedDeviceWithConfig();
+
+        vm.AddApplicationMapping(@"C://Program Files//Google//Chrome//Application//chrome.exe");
+
+        Assert.Equal(2, vm.ApplicationScopes.Count);
+        Assert.Equal("chrome", vm.ApplicationScopes[1].Label);
+        Assert.Equal("chrome", vm.SelectedApplicationScope?.Label);
+    }
 }

@@ -15,7 +15,10 @@ public sealed record MappingApplicationScope(string Label, ApplicationButtonProf
 
 public partial class MappingViewModel
 {
-    public ObservableCollection<MappingApplicationScope> ApplicationScopes { get; } = new();
+    // Replaced as a whole (not Clear/Add) so the ComboBox TwoWay SelectedItem
+    // binding never observes an empty intermediate collection.
+    [ObservableProperty]
+    private ObservableCollection<MappingApplicationScope> _applicationScopes = new();
 
     [ObservableProperty]
     private ObservableCollection<InstalledApplication> _availableApplications = new();
@@ -132,14 +135,17 @@ public partial class MappingViewModel
         _refreshingApplicationScopes = true;
         try
         {
-            ApplicationScopes.Clear();
-            ApplicationScopes.Add(new("所有应用（通用）", null));
+            var scopes = new List<MappingApplicationScope>
+            {
+                new("所有应用（通用）", null)
+            };
             foreach (var profile in SelectedDevice?.ApplicationButtonProfiles ?? [])
             {
                 string name = Path.GetFileNameWithoutExtension(profile.ExecutablePath);
-                ApplicationScopes.Add(new(name, profile));
+                scopes.Add(new(name, profile));
             }
 
+            ApplicationScopes = new ObservableCollection<MappingApplicationScope>(scopes);
             SelectedApplicationScope = ApplicationScopes.FirstOrDefault(scope => ReferenceEquals(scope.Profile, selected))
                 ?? ApplicationScopes[0];
         }

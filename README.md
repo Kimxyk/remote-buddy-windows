@@ -69,7 +69,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，用 USB
 1. **下载并完整解压**：前往 [官网下载页](https://remote.zfdang.com/downloads/index.html#platform-windows) 或 [GitHub Releases](https://github.com/zfdang/remote-buddy-windows/releases/latest) 下载 `Remote_Buddy_Windows_*_x64.zip`（自包含单文件绿色版，基于 .NET 10 LTS 发布，无需另装运行库），将其**完整解压**到固定目录（例如 `D:\Tools\RemoteBuddy`）。
 2. **以管理员身份运行**：右键点击 `RemoteBuddy.App.exe` 选择**「以管理员身份运行」**（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
    > 💡 **为什么推荐管理员权限**：
-   > - Windows 提供完整的 **BthPort ETW** 事件时，可补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。应用只读取蓝牙诊断设置。系统省略事件载荷时，补充捕获可能不可用。
+   > - 通过 **BthPort ETW** 内核事件完整捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键；
    > - 通过已签名的 USB/IP 虚拟键盘统一发送全部语音工具快捷键（绕开 `LLKHF_INJECTED` 过滤，适配豆包、微信、Chatterfly 等工具）；
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。

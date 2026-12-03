@@ -269,8 +269,8 @@ public sealed class ChromecastEtwReceiver : IDisposable
             SetSources(sources);
 
             // Ensure BthPort registry parameters are configured
-            bool registryConfigured = BthPortRegistryHelper.IsConfigured();
-            AppLogger.Info($"BthPort ETW registry check (read-only): configured={registryConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
+            bool registryConfigured = BthPortRegistryHelper.TryConfigure();
+            AppLogger.Info($"BthPort ETW registry check: configured={registryConfigured}, writtenInThisProcess={BthPortRegistryHelper.JustConfigured}, systemUptimeSeconds={Environment.TickCount64 / 1000}", "ChromecastEtwReceiver");
 
             // A trace can outlive its process. Reuse the name so the next instance can reclaim it.
             using var process = Process.GetCurrentProcess();

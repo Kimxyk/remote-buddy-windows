@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Security.Principal;
 using Microsoft.Win32;
 using RemoteBuddy.Core.Diagnostics;
+using RemoteBuddy.Platform.Windows.Input;
 
 namespace RemoteBuddy.Platform.Windows.Bluetooth;
 
@@ -169,6 +170,9 @@ public static class BluetoothAdapterHelper
         {
             return await CustomRestartHandler();
         }
+
+        // Ensure BthPort registry parameters are configured first
+        BthPortRegistryHelper.TryConfigure();
 
         var adapterIds = GetBluetoothAdapterInstanceIds();
         if (adapterIds.Count == 0)

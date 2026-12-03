@@ -31,6 +31,30 @@
     <InternalsVisibleTo Include="RemoteBuddy.Tests" />
   </ItemGroup>
 
+  <Target Name="PublishWindowsRuntimeNotices" AfterTargets="Publish"
+          Condition="'$(SelfContained)' == 'true' And $(RuntimeIdentifier.StartsWith('win-'))">
+    <ItemGroup>
+      <_CoreRuntimePack Include="@(ResolvedRuntimePack)"
+                        Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+      <_DesktopRuntimePack Include="@(ResolvedRuntimePack)"
+                           Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.WindowsDesktop.App'" />
+    </ItemGroup>
+    <Error Condition="'@(_CoreRuntimePack)' == '' Or '@(_DesktopRuntimePack)' == ''"
+           Text="Cannot resolve the Windows runtime packs for the required redistributable notices." />
+    <PropertyGroup>
+      <_RuntimeNoticeDirectory>$(PublishDir)licenses/dotnet</_RuntimeNoticeDirectory>
+      <_DesktopRuntimeVersion>@(_DesktopRuntimePack->'%(NuGetPackageVersion)')</_DesktopRuntimeVersion>
+    </PropertyGroup>
+    <Copy SourceFiles="@(_CoreRuntimePack->'%(PackageDirectory)/LICENSE.TXT')"
+          DestinationFiles="$(_RuntimeNoticeDirectory)/NETCore-LICENSE.TXT" />
+    <Copy SourceFiles="@(_CoreRuntimePack->'%(PackageDirectory)/THIRD-PARTY-NOTICES.TXT')"
+          DestinationFiles="$(_RuntimeNoticeDirectory)/NETCore-THIRD-PARTY-NOTICES.TXT" />
+    <Copy SourceFiles="@(_DesktopRuntimePack->'%(PackageDirectory)/LICENSE')"
+          DestinationFiles="$(_RuntimeNoticeDirectory)/WindowsDesktop-LICENSE.TXT" />
+    <Copy SourceFiles="$(MSBuildProjectDirectory)/../../licenses/dotnet-wpf/$(_DesktopRuntimeVersion)/THIRD-PARTY-NOTICES.TXT"
+          DestinationFiles="$(_RuntimeNoticeDirectory)/WPF-THIRD-PARTY-NOTICES.TXT" />
+  </Target>
+
   <!-- Match the commit date and count used by scripts/release-metadata.sh for builds without an explicit version. -->
   <Target Name="SetLocalGitVersion" BeforeTargets="GetAssemblyVersion"
           Condition="'$(Version)' == '1.0.0' and '$(DesignTimeBuild)' != 'true' and Exists('$(MSBuildProjectDirectory)/../../.git')">

@@ -100,7 +100,7 @@ jobs:
             }
           }
           finally { $zip.Dispose() }
-          scripts/Test-WindowsReleasePackage.ps1 -Package $zipPath -ExtractTo (Join-Path $env:RUNNER_TEMP 'windows-release-smoke')
+          scripts/Test-WindowsReleasePackage.ps1 -Package $zipPath -ExtractTo (Join-Path $env:RUNNER_TEMP 'windows-release-smoke') -TestNormalStartup
           $sourceZip = "dist/release/Remote_Buddy_Windows_${{ env.RELEASE_TAG }}_source.zip"
           scripts/New-WindowsSourcePackage.ps1 -ReleaseTag "${{ env.RELEASE_TAG }}" -BinaryPackage $zipPath -Destination $sourceZip
           @($zipPath, $sourceZip) | ForEach-Object {

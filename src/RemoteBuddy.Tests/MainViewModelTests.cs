@@ -1339,8 +1339,10 @@ public class MainViewModelTests
         }
     }
 
-    [Fact]
-    public void HandleDeviceButton_FastSameSourceDoubleClick_Preserved()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HandleDeviceButton_FastDoubleClickAcceptsReleaseFromEitherSource(bool releasesFromDifferentSources)
     {
         string path = Path.Combine(Path.GetTempPath(), $"dedup-dbl-{Guid.NewGuid():N}.json");
         try
@@ -1373,7 +1375,8 @@ public class MainViewModelTests
             vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.Direct);
             vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.Direct);
             vm.HandleDeviceButton(addr, RemoteButton.Home, true, MainViewModel.InputSource.Direct);
-            vm.HandleDeviceButton(addr, RemoteButton.Home, false, MainViewModel.InputSource.Direct);
+            var releaseSource = releasesFromDifferentSources ? MainViewModel.InputSource.RawInput : MainViewModel.InputSource.Direct;
+            vm.HandleDeviceButton(addr, RemoteButton.Home, false, releaseSource);
 
             Assert.Equal(["home-double"], executed);
         }

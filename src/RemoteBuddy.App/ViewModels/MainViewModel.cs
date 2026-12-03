@@ -1350,27 +1350,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _dedup[address] = deviceDedup;
         }
         bool wasDown = _buttonLogicalDown.GetValueOrDefault((address, button), false);
-        if (ButtonActionCatalog.IsDirectional(button))
+        if (wasDown == isDown)
         {
-            if (wasDown == isDown)
-            {
-                LogButtonRoute("duplicate direction edge");
-                return;
-            }
+            LogButtonRoute("duplicate edge");
+            return;
         }
-        else if (deviceDedup.TryGetValue((button, isDown), out var last))
+        // Duplicate reports can arrive as a complete second burst after the first
+        // source has released. Filter that second press, but every accepted press
+        // must be allowed to end even when only a different source sees its release.
+        if (isDown && !ButtonActionCatalog.IsDirectional(button) &&
+            deviceDedup.TryGetValue((button, true), out var last) &&
+            last.Source != source && now - last.Time < 150)
         {
-            long elapsed = now - last.Time;
-            if (last.Source != source && elapsed < 150)
-            {
-                LogButtonRoute("duplicate from another input source");
-                return;
-            }
-            if (last.Source == source && wasDown == isDown && elapsed < 60)
-            {
-                LogButtonRoute("repeated report");
-                return;
-            }
+            LogButtonRoute("duplicate press from another input source");
+            return;
         }
         deviceDedup[(button, isDown)] = (now, source);
         _buttonLogicalDown[(address, button)] = isDown;

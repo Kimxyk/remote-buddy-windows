@@ -26,6 +26,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private readonly record struct AudioWorkItem(
         AudioWorkKind Kind,
         int AudioGeneration,
+        long PlaybackGeneration,
         byte[]? PooledBuffer,
         int Length,
         int FrameSize,
@@ -1251,7 +1252,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void EnqueueAudioSync(int audioGen, short predictor, byte stepIndex, ushort frameNumber)
     {
         var syncItem = new AudioWorkItem(
-            AudioWorkKind.Sync, audioGen, null, 0, 0, 0, predictor, stepIndex, frameNumber, false, null);
+            AudioWorkKind.Sync, audioGen, 0, null, 0, 0, 0, predictor, stepIndex, frameNumber, false, null);
         lock (_audioQueueLock)
         {
             if (TryEnqueueAudioWorkItemLocked(syncItem)) return;
@@ -1259,11 +1260,11 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         _ = EnqueueWhenSpaceAvailableAsync(syncItem);
     }
 
-    private async Task FlushAudioPipelineAsync(int audioGen, int frameSize, float gain, CancellationToken cancellationToken = default)
+    private async Task FlushAudioPipelineAsync(int audioGen, long playbackGeneration, int frameSize, float gain, CancellationToken cancellationToken = default)
     {
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var flushItem = new AudioWorkItem(
-            AudioWorkKind.Flush, audioGen, null, 0, frameSize, gain, 0, 0, 0, false, tcs);
+            AudioWorkKind.Flush, audioGen, playbackGeneration, null, 0, frameSize, gain, 0, 0, 0, false, tcs);
         bool written;
         lock (_audioQueueLock)
         {
@@ -1575,7 +1576,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             if (!IsCurrentVoiceSession(currentConnGen, currentSessGen)) return false;
         }
 
-        await FlushAudioPipelineAsync(currentAudioGen, frameSize, gain, connectionToken).ConfigureAwait(false);
+        await FlushAudioPipelineAsync(currentAudioGen, playbackGeneration, frameSize, gain, connectionToken).ConfigureAwait(false);
         if (!IsCurrentVoiceSession(currentConnGen, currentSessGen)) return false;
 
         await _audioPlayer.DrainAsync(playbackGeneration, 450, connectionToken).ConfigureAwait(false);
@@ -1838,6 +1839,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     private void OnAudioValueChanged(GattCharacteristic sender, GattValueChangedEventArgs args)
     {
         int currentAudioGen;
+        long playbackGeneration;
         int frameSize;
         float gain;
         int len = (int)args.CharacteristicValue.Length;
@@ -1851,6 +1853,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                 return;
             }
             currentAudioGen = Volatile.Read(ref _audioGeneration);
+            playbackGeneration = _audioPlayer.PlaybackGeneration;
             frameSize = _frameSize;
             gain = CurrentGain;
             _smartToggle.RecordAudioPacket();
@@ -1865,7 +1868,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
             lock (_audioQueueLock)
             {
                 enqueued = TryEnqueueAudioWorkItemLocked(new AudioWorkItem(
-                    AudioWorkKind.Audio, currentAudioGen, rented, len, frameSize, gain, 0, 0, 0, false, null));
+                    AudioWorkKind.Audio, currentAudioGen, playbackGeneration, rented, len, frameSize, gain, 0, 0, 0, false, null));
                 if (!enqueued)
                 {
                     _pendingAudioGapGen = currentAudioGen;
@@ -1921,7 +1924,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                 }
                                 _frameAccumulator.Append(item.PooledBuffer.AsSpan(0, item.Length), item.FrameSize, frame =>
                                 {
-                                    latestLevel = DecodeAndPlayFrameLocked(frame, item.Gain);
+                                    latestLevel = DecodeAndPlayFrameLocked(frame, item.Gain, item.PlaybackGeneration);
                                 });
                             }
                             if (latestLevel.HasValue)
@@ -1954,7 +1957,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
                                     }
                                     _frameAccumulator.Flush(item.FrameSize, partial =>
                                     {
-                                        flushLevel = DecodeAndPlayFrameLocked(partial, item.Gain);
+                                        flushLevel = DecodeAndPlayFrameLocked(partial, item.Gain, item.PlaybackGeneration);
                                     });
                                 }
                             }
@@ -2000,7 +2003,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         return true;
     }
 
-    private float DecodeAndPlayFrameLocked(ReadOnlySpan<byte> frame, float gain)
+    private float? DecodeAndPlayFrameLocked(ReadOnlySpan<byte> frame, float gain, long playbackGeneration)
     {
         if (_frameAccumulator.TryConsumeSyncForNextFrame(out short predictor, out byte stepIndex))
         {
@@ -2016,8 +2019,10 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         int count = _decoder.Decode(frame, _decodedBuffer);
         var sampleSpan = _decodedBuffer.AsSpan(0, count);
         _postprocessor.Process(sampleSpan, gain);
-        _audioPlayer.WriteSamples(sampleSpan);
-        return AudioLevelMeter.CalculateRms(sampleSpan);
+        // Decoding can overlap the next session creating its output buffer.
+        return _audioPlayer.TryWriteSamples(playbackGeneration, sampleSpan)
+            ? AudioLevelMeter.CalculateRms(sampleSpan)
+            : null;
     }
 
     internal G9N9NSmartToggleSession.Phase SmartTogglePhaseForTest => _smartToggle.CurrentPhase;
@@ -2047,7 +2052,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
         lock (_audioQueueLock)
         {
             enqueued = TryEnqueueAudioWorkItemLocked(new AudioWorkItem(
-                AudioWorkKind.Audio, currentAudioGen, rented, payload.Length, frameSize, gain, 0, 0, 0, false, null));
+                AudioWorkKind.Audio, currentAudioGen, _audioPlayer.PlaybackGeneration, rented, payload.Length, frameSize, gain, 0, 0, 0, false, null));
             if (!enqueued)
             {
                 _pendingAudioGapGen = currentAudioGen;
@@ -2070,7 +2075,7 @@ public sealed class WinRtBluetoothManager : IBluetoothManager
     }
 
     internal Task FlushAudioPipelineForTestAsync(int frameSize = 120, float gain = 1.0f) =>
-        FlushAudioPipelineAsync(Volatile.Read(ref _audioGeneration), frameSize, gain);
+        FlushAudioPipelineAsync(Volatile.Read(ref _audioGeneration), _audioPlayer.PlaybackGeneration, frameSize, gain);
 
     internal void SetSessionStateForTest(BluetoothSessionState state, byte? sessionId = null, G9N9NSmartToggleSession.Phase? smartTogglePhase = null)
     {

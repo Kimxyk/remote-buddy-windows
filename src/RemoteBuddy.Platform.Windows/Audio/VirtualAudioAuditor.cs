@@ -653,13 +653,12 @@ public sealed class WasapiAudioPlayer : IDisposable
             PlaybackRecoveryFailed?.Invoke(generation, reason);
     }
 
-    public void WriteSamples(ReadOnlySpan<short> samples)
+    internal bool TryWriteSamples(long generation, ReadOnlySpan<short> samples)
     {
-        if (samples.IsEmpty) return;
-
         lock (_lock)
         {
-            if (_waveProvider == null) return;
+            if (generation != PlaybackGeneration || _disposed) return false;
+            if (samples.IsEmpty || _waveProvider == null) return true;
 
             int byteCount = samples.Length * 2;
             if (_sampleByteBuffer.Length < byteCount)
@@ -669,6 +668,7 @@ public sealed class WasapiAudioPlayer : IDisposable
 
             MemoryMarshal.AsBytes(samples).CopyTo(_sampleByteBuffer);
             _waveProvider.AddSamples(_sampleByteBuffer, 0, byteCount);
+            return true;
         }
     }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Collections.Specialized;
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.Core.Bluetooth;
 using RemoteBuddy.Core.Config;
@@ -276,6 +277,44 @@ public class MappingDeviceTests
         finally
         {
             if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void CustomApplicationSelectionPersistsStablePackagedIdentity()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-packaged-app-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            var device = new RemoteDevice { ModelType = RemoteModelType.GoogleG9N9N };
+            config.Current.Devices.Add(device);
+            config.Current.SelectedDeviceId = device.Id;
+
+            var vm = new MappingViewModel(config);
+            vm.BeginEdit(RemoteButton.YouTube, ButtonTrigger.SingleClick);
+            const string id = "Vendor.Editor_abcd123456789!Editor";
+            vm.SelectedCustomApplicationCandidate = new InstalledApplication("Example Editor",
+                @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe",
+                "MSIX", "Vendor.Editor_abcd123456789", id);
+            vm.AddSelectedCustomApplicationCommand.Execute(null);
+
+            var first = Assert.Single(config.Current.CustomApplications);
+            Assert.Equal(id, first.ApplicationUserModelId);
+            Assert.Equal("Example Editor", first.DisplayName);
+            Assert.Equal(id, Assert.Single(new ConfigService(path).Current.CustomApplications).ApplicationUserModelId);
+
+            vm.SelectedCustomApplicationCandidate = vm.SelectedCustomApplicationCandidate with
+            {
+                ExecutablePath = @"C:\Program Files\WindowsApps\Vendor.Editor_2.0.0.0_x64__abcd123456789\Editor.exe"
+            };
+            vm.AddSelectedCustomApplicationCommand.Execute(null);
+            Assert.Same(first, Assert.Single(config.Current.CustomApplications));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".bak");
         }
     }
 

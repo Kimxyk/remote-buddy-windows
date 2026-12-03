@@ -770,12 +770,14 @@ public partial class MappingViewModel : ObservableObject
         UrlTestFeedback = ok ? "已尝试打开目标链接。" : failure ?? "无法打开该链接。";
     }
 
-    public void AddCustomApplication(string executablePath)
+    public void AddCustomApplication(string executablePath, string? applicationUserModelId = null, string? catalogName = null)
     {
         if (IsNativeKeyboardLocked || string.IsNullOrWhiteSpace(executablePath) || GetEditingGesture() is not { } gesture) return;
         string normalizedPath = executablePath.Trim();
-        var existing = _config.Current.CustomApplications.FirstOrDefault(a =>
-            string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
+        var existing = _config.Current.CustomApplications.FirstOrDefault(a => applicationUserModelId != null
+            ? string.Equals(a.ApplicationUserModelId, applicationUserModelId, StringComparison.OrdinalIgnoreCase)
+            : a.ApplicationUserModelId == null &&
+              string.Equals(a.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase));
 
         string profileId;
         if (existing != null)
@@ -784,13 +786,14 @@ public partial class MappingViewModel : ObservableObject
         }
         else
         {
-            string displayName = Path.GetFileNameWithoutExtension(normalizedPath);
+            string displayName = catalogName ?? Path.GetFileNameWithoutExtension(normalizedPath);
             if (string.IsNullOrWhiteSpace(displayName)) displayName = normalizedPath;
             var profile = new CustomApplicationProfile
             {
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = displayName,
                 ExecutablePath = normalizedPath,
+                ApplicationUserModelId = applicationUserModelId,
                 FocusStrategy = CustomApplicationFocusStrategy.None
             };
             _config.Update(cfg => cfg.CustomApplications.Add(profile));

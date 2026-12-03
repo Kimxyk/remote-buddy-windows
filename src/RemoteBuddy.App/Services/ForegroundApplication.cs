@@ -52,6 +52,20 @@ internal readonly record struct ForegroundApplication(
         return result == 0 && name.Length > 0 ? name.ToString() : null;
     }
 
+    internal static string? TryReadApplicationUserModelId(uint processId)
+    {
+        const uint queryLimitedInformation = 0x1000;
+        using var process = OpenProcess(queryLimitedInformation, false, processId);
+        if (process.IsInvalid) return null;
+
+        uint length = 0;
+        int result = GetApplicationUserModelIdLength(process.DangerousGetHandle(), ref length, IntPtr.Zero);
+        if (result != 122 || length == 0) return null;
+        var id = new StringBuilder((int)length);
+        result = GetApplicationUserModelId(process.DangerousGetHandle(), ref length, id);
+        return result == 0 && id.Length > 0 ? id.ToString() : null;
+    }
+
     internal static string? ReadExecutablePath(uint processId)
     {
         const uint queryLimitedInformation = 0x1000;
@@ -89,4 +103,10 @@ internal readonly record struct ForegroundApplication(
 
     [DllImport("kernel32.dll", EntryPoint = "GetPackageFamilyName", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern int GetPackageFamilyName(IntPtr process, ref uint length, StringBuilder buffer);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetApplicationUserModelId", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetApplicationUserModelIdLength(IntPtr process, ref uint length, IntPtr buffer);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetApplicationUserModelId", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder buffer);
 }

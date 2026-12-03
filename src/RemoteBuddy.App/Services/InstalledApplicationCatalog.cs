@@ -16,7 +16,8 @@ public sealed record InstalledApplication(
     string DisplayName,
     string ExecutablePath,
     string Source,
-    string? PackageFamilyName = null);
+    string? PackageFamilyName = null,
+    string? ApplicationUserModelId = null);
 
 /// <summary>
 /// Enumerates applications a user can reasonably pick from a dropdown.
@@ -87,7 +88,7 @@ internal static class InstalledApplicationCatalog
         for (int i = apps.Count - 1; i >= 0; i--)
         {
             var launcher = apps[i];
-            if (launcher.Source == "进程") continue;
+            if (launcher.Source is "进程" or "MSIX") continue;
 
             string? launcherDir = Path.GetDirectoryName(launcher.ExecutablePath);
             if (string.IsNullOrWhiteSpace(launcherDir)) continue;
@@ -185,7 +186,9 @@ internal static class InstalledApplicationCatalog
                     }
                     catch { continue; }
 
-                    apps.Add(new InstalledApplication(displayName, path, "MSIX", package.Id.FamilyName));
+                    string? applicationId = application.Attribute("Id")?.Value;
+                    string? aumid = string.IsNullOrWhiteSpace(applicationId) ? null : $"{package.Id.FamilyName}!{applicationId}";
+                    apps.Add(new InstalledApplication(displayName, path, "MSIX", package.Id.FamilyName, aumid));
                 }
             }
         }
@@ -318,8 +321,10 @@ internal static class InstalledApplicationCatalog
                     string? path = process.MainModule?.FileName;
                     if (string.IsNullOrWhiteSpace(path)) continue;
 
-                    string? familyName = ForegroundApplication.TryReadPackageFamilyName((uint)process.Id);
-                    apps.Add(new InstalledApplication(process.ProcessName, path, "进程", familyName));
+                    uint processId = (uint)process.Id;
+                    string? familyName = ForegroundApplication.TryReadPackageFamilyName(processId);
+                    string? aumid = familyName == null ? null : ForegroundApplication.TryReadApplicationUserModelId(processId);
+                    apps.Add(new InstalledApplication(process.ProcessName, path, "进程", familyName, aumid));
                 }
                 catch
                 {

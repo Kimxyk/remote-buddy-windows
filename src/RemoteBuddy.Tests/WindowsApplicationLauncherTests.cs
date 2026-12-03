@@ -2,12 +2,44 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using RemoteBuddy.App.Services;
+using RemoteBuddy.Core.Models;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
 
 public sealed class WindowsApplicationLauncherTests
 {
+    [Fact]
+    public void PackagedApplicationUsesItsStableIdEvenWhenTheOldExecutableIsGone()
+    {
+        var profile = new CustomApplicationProfile
+        {
+            ApplicationUserModelId = "Vendor.Editor_abcd123456789!Editor",
+            ExecutablePath = @"C:\Program Files\WindowsApps\Vendor.Editor_1.0.0.0_x64__abcd123456789\Editor.exe"
+        };
+        string? target = null;
+        bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(profile,
+            (path, _) => { target = path; return true; });
+
+        Assert.True(accepted);
+        Assert.Equal(@"shell:AppsFolder\Vendor.Editor_abcd123456789!Editor", target);
+    }
+
+    [Theory]
+    [InlineData("shell:AppsFolder")]
+    [InlineData(@"Vendor.App_abcd123456789!Wrong\Path")]
+    [InlineData("Vendor.App_abcd123456789!")]
+    public void InvalidPackagedApplicationIdIsNotLaunched(string appId)
+    {
+        var profile = new CustomApplicationProfile { ApplicationUserModelId = appId };
+        var failures = new List<string>();
+        bool accepted = WindowsApplicationLauncher.LaunchOrActivateCustom(
+            profile, (_, _) => throw new InvalidOperationException("Unexpected launch"), failures.Add);
+
+        Assert.False(accepted);
+        Assert.Single(failures);
+    }
+
     [Theory]
     [InlineData(true, @"C:\Program Files\Example\Example.exe")]
     [InlineData(true, @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Example.lnk")]

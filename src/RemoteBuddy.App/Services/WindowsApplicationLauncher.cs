@@ -230,9 +230,37 @@ internal static class WindowsApplicationLauncher
 
     public static bool LaunchOrActivateCustom(
         CustomApplicationProfile? profile,
+        Action<string>? showFailure = null) =>
+        LaunchOrActivateCustom(profile, OpenApplicationTarget, showFailure);
+
+    internal static bool LaunchOrActivateCustom(
+        CustomApplicationProfile? profile,
+        Func<string, Action<string>, bool> launch,
         Action<string>? showFailure = null)
     {
         showFailure ??= reason => ActionFeedback.ReportFailure("打开自定义应用", reason);
+        if (profile?.ApplicationUserModelId is { } appId)
+        {
+            if (appId.Length > 130 || appId.Count(c => c == '!') != 1 ||
+                appId.StartsWith('!') || appId.EndsWith('!') ||
+                appId.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '!' or '.' or '_' or '-')))
+            {
+                showFailure("应用标识无效，请从已安装应用列表重新选择。");
+                return false;
+            }
+
+            if (!launch($@"shell:AppsFolder\{appId}", showFailure)) return false;
+
+            if (profile.FocusStrategy == CustomApplicationFocusStrategy.KeyboardShortcut &&
+                !string.IsNullOrWhiteSpace(profile.FocusShortcut))
+            {
+                _ = FocusAfterLaunchAsync(foreground => string.Equals(appId,
+                    ForegroundApplication.TryReadApplicationUserModelId(foreground.ProcessId),
+                    StringComparison.OrdinalIgnoreCase), profile.FocusShortcut, showFailure);
+            }
+            return true;
+        }
+
         if (profile == null || string.IsNullOrWhiteSpace(profile.ExecutablePath))
         {
             showFailure("请在按键映射中重新选择要打开的应用。");
@@ -256,7 +284,7 @@ internal static class WindowsApplicationLauncher
                 return false;
             }
         }
-        else if (!OpenApplicationTarget(executable, showFailure))
+        else if (!launch(executable, showFailure))
         {
             return false;
         }
@@ -265,19 +293,20 @@ internal static class WindowsApplicationLauncher
             !string.IsNullOrWhiteSpace(profile.FocusShortcut))
         {
             string shortcut = profile.FocusShortcut;
-            _ = FocusAfterLaunchAsync(executable, shortcut, showFailure);
+            _ = FocusAfterLaunchAsync(foreground => string.Equals(executable,
+                foreground.ExecutablePath, StringComparison.OrdinalIgnoreCase), shortcut, showFailure);
         }
 
         return true;
     }
 
-    private static async Task FocusAfterLaunchAsync(string executable, string shortcut, Action<string> showFailure)
+    private static async Task FocusAfterLaunchAsync(
+        Func<ForegroundApplication, bool> isTarget, string shortcut, Action<string> showFailure)
     {
         var deadline = Stopwatch.StartNew();
         while (deadline.Elapsed < TimeSpan.FromSeconds(2))
         {
-            if (ForegroundApplication.Capture() is { } foreground &&
-                string.Equals(executable, foreground.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+            if (ForegroundApplication.Capture() is { } foreground && isTarget(foreground))
             {
                 if (foreground.IsExactForegroundWindow())
                 {

@@ -231,6 +231,20 @@ public class MainViewModelTests
     }
 
     [Fact]
+    public void F5Guard_IsScopedToTheAffectedRemoteModel()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-f5-scope-{Guid.NewGuid():N}.json"));
+        config.Current.Devices.Add(new RemoteDevice { Id = "rc003", BluetoothAddress = 1, ModelType = RemoteModelType.XiaomiRC003 });
+        config.Current.Devices.Add(new RemoteDevice { Id = "g9n9n", BluetoothAddress = 2, ModelType = RemoteModelType.GoogleG9N9N });
+        using var vm = new MainViewModel(config, new TestBluetoothManager());
+
+        Assert.True(vm.NeedsPhysicalF5Guard(1));
+        Assert.False(vm.NeedsPhysicalF5Guard(2));
+        Assert.False(vm.NeedsPhysicalF5Guard(0));
+        Assert.False(vm.NeedsPhysicalF5Guard(3));
+    }
+
+    [Fact]
     public void AppIntegration_ComposerMatchingUsesOnlyExplicitControlMetadata()
     {
         Assert.Equal("wechat", AppComposerFocus.GetIntegrationId("Weixin"));

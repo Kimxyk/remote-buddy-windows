@@ -298,6 +298,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _commonPhraseStore = new CommonPhraseStore(
             CommonPhraseStore.ResolveDefaultPathForConfigDirectory(_configService.ConfigFilePath));
         _voiceKeyGuard = new RemoteVoiceKeyGuard(() =>
+            _voiceKeyGuardOwnerAddress != 0 &&
             _bluetoothManager.SessionState is BluetoothSessionState.Opening or BluetoothSessionState.Streaming or BluetoothSessionState.Draining);
         _rawInputReceiver.PhysicalVoiceKeyPressed += OnRawVoiceKey;
 
@@ -1096,12 +1097,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             UpdateVoiceKeyGuard();
-            // ATVV is itself a verified remote source. Some Windows BLE HID
-            // paths do not deliver a source-bearing F5 Raw Input event, so
-            // relying solely on PhysicalVoiceKeyPressed leaves F5 held when
-            // the IME chord is injected.
-            _voiceKeyGuardOwnerAddress = owner;
-            _voiceKeyGuard.Arm();
+            // RC003 can emit a native F5 without a source-bearing Raw Input
+            // event. Scope the fallback to the verified affected model.
+            if (NeedsPhysicalF5Guard(owner))
+            {
+                _voiceKeyGuardOwnerAddress = owner;
+                _voiceKeyGuard.Arm();
+            }
             var currentConfig = GetEffectiveInputToolConfig();
             var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut,
                 currentConfig.Tool, currentConfig.UsesUsbIpShortcut, releaseAudio);
@@ -1288,12 +1290,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         ulong source = _rawAddresses.GetValueOrDefault(handle);
         ulong owner = _bluetoothManager.VoiceDeviceAddress;
-        if (source != 0 && (owner == 0 || source == owner))
+        if (NeedsPhysicalF5Guard(source) && (owner == 0 || source == owner))
         {
             _voiceKeyGuardOwnerAddress = source;
             _voiceKeyGuard.Arm();
         }
     }
+
+    internal bool NeedsPhysicalF5Guard(ulong address) => address != 0 &&
+        KnownRemotes().Any(device => device.BluetoothAddress == address &&
+            device.ModelType == RemoteModelType.XiaomiRC003);
 
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
@@ -1657,10 +1663,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_liveVoiceToken != session.Token || _activeVoiceSession?.Token != session.Token) return;
         }
-        if (session.UsesUsbIp)
-            _voiceKeyGuard.BeginUsbShortcutHold(session.Shortcut, session.TriggerMode == VoiceTriggerMode.HoldToTalk);
-        else if (session.TriggerMode == VoiceTriggerMode.HoldToTalk)
-            _voiceKeyGuard.BeginShortcutHold(session.Shortcut);
+        if (_voiceKeyGuardOwnerAddress != 0 && _voiceKeyGuardOwnerAddress == session.DeviceAddress)
+        {
+            if (session.UsesUsbIp)
+                _voiceKeyGuard.BeginUsbShortcutHold(session.Shortcut, session.TriggerMode == VoiceTriggerMode.HoldToTalk);
+            else if (session.TriggerMode == VoiceTriggerMode.HoldToTalk)
+                _voiceKeyGuard.BeginShortcutHold(session.Shortcut);
+        }
         var (shortcutSent, failureReason) = SendVoiceShortcut(session);
         if (shortcutSent) session.ReleaseAudio?.Invoke();
         else _voiceKeyGuard.EndShortcutHold();

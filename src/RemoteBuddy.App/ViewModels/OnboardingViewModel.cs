@@ -439,9 +439,27 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     private bool _verificationSessionHadShortcut;
     private string? _lastShortcutDispatchError;
 
+    internal void BeginTranscriptionTrial()
+    {
+        if (CurrentWizardStep != WizardStep.TranscriptionVerify || _verificationTrialActive) return;
+
+        _verificationTrialActive = true;
+        _hasVoiceTranscriptionSessionOccurred = false;
+        _verificationShortcutSent = false;
+        _verificationAudioReceived = false;
+        _loggedVerificationAudio = false;
+        _verificationSessionHadShortcut = false;
+        _verificationSessionHadAudio = false;
+        _lastShortcutDispatchError = null;
+        TranscriptionTestText = string.Empty;
+        _hasTranscriptionTextChangedThisRound = false;
+        IsTranscriptionVerified = false;
+        ValidationError = string.Empty;
+    }
+
     internal void RecordVoiceShortcutDispatch(bool succeeded, string? failureReason = null)
     {
-        if (CurrentWizardStep != WizardStep.TranscriptionVerify) return;
+        if (CurrentWizardStep != WizardStep.TranscriptionVerify || !_verificationTrialActive) return;
 
         AppLogger.Info($"Transcription verification shortcut: addr=0x{SelectedDevice?.BluetoothAddress ?? 0:X12}, dispatched={succeeded}", "OnboardingViewModel");
         _verificationShortcutSent = succeeded;
@@ -473,7 +491,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
     partial void OnTranscriptionTestTextChanged(string value)
     {
         if (CurrentWizardStep != WizardStep.TranscriptionVerify) return;
-        bool hasText = !string.IsNullOrWhiteSpace(value);
+        bool hasText = (_verificationShortcutSent || _verificationSessionHadShortcut) && !string.IsNullOrWhiteSpace(value);
+        IsTranscriptionVerified = false;
         if (_hasTranscriptionTextChangedThisRound != hasText)
             AppLogger.Info($"Transcription verification field: hasText={hasText}", "OnboardingViewModel");
         _hasTranscriptionTextChangedThisRound = hasText;
@@ -646,8 +665,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                 }
                 else if (CurrentWizardStep == WizardStep.TranscriptionVerify)
                 {
-                    _verificationTrialActive = true;
-                    _hasVoiceTranscriptionSessionOccurred = false;
+                    BeginTranscriptionTrial();
                 }
             }
 

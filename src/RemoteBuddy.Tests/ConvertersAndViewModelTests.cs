@@ -1016,6 +1016,7 @@ public class ConvertersAndViewModelTests
         vm.RecordVoiceShortcutDispatch(true);
         bt.RaiseAudioLevel(0.5f);
         bt.RaiseVoiceSessionEnded();
+        vm.IsTranscriptionVerified = true;
         vm.NextStep();
         Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
     }
@@ -1064,6 +1065,20 @@ public class ConvertersAndViewModelTests
             vm.RecordVoiceShortcutDispatch(true);
             bt.RaiseAudioLevel(0.5f);
             bt.RaiseVoiceSessionEnded();
+            Assert.Equal(string.Empty, vm.TranscriptionTestText);
+            Assert.False(vm.IsTranscriptionVerified);
+            vm.NextStep();
+            Assert.Equal(WizardStep.TranscriptionVerify, vm.CurrentWizardStep);
+            vm.TranscriptionTestText = "第一轮新转写";
+            vm.IsTranscriptionVerified = true;
+            bt.RaiseVoiceSessionStarted();
+            vm.RecordVoiceShortcutDispatch(true);
+            bt.RaiseAudioLevel(0.5f);
+            bt.RaiseVoiceSessionEnded();
+            Assert.Equal(string.Empty, vm.TranscriptionTestText);
+            Assert.False(vm.IsTranscriptionVerified);
+            vm.TranscriptionTestText = "本轮新转写";
+            vm.IsTranscriptionVerified = true;
             vm.NextStep();
             Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
 
@@ -1082,6 +1097,7 @@ public class ConvertersAndViewModelTests
             Assert.Contains("转写文本框内容不能为空", vm.ValidationError);
 
             vm.TranscriptionTestText = "第二次新转写";
+            vm.IsTranscriptionVerified = true;
             vm.NextStep();
             Assert.Equal(WizardStep.Complete, vm.CurrentWizardStep);
 

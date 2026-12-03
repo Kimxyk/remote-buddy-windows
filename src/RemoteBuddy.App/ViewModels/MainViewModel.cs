@@ -1108,6 +1108,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var session = new ActiveVoiceSession(owner, token, currentConfig.TriggerMode, currentConfig.Shortcut,
                 currentConfig.Tool, currentConfig.UsesUsbIpShortcut, releaseAudio);
             _activeVoiceSession = session;
+            ActiveOnboardingVm?.BeginTranscriptionTrial();
             AppLogger.Info($"Voice session started: Device=0x{owner:X12}, Tool={session.Tool}, Mode={session.TriggerMode}, Shortcut='{session.Shortcut}'", "MainViewModel");
             if (ActiveOnboardingVm == null &&
                 AppComposerFocusForTest.Capture(_configService.Current.AppIntegrations) is { } target)

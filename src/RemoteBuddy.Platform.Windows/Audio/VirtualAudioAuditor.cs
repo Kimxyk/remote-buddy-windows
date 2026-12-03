@@ -672,15 +672,16 @@ public sealed class WasapiAudioPlayer : IDisposable
         }
     }
 
-    public async Task DrainAsync(int maxTimeoutMs = 450, CancellationToken ct = default)
+    public Task DrainAsync(int maxTimeoutMs = 450, CancellationToken ct = default) =>
+        DrainAsync(PlaybackGeneration, maxTimeoutMs, ct);
+
+    internal async Task DrainAsync(long generation, int maxTimeoutMs, CancellationToken ct)
     {
-        PreRollWaveProvider? preRoll;
         lock (_lock)
         {
-            if (!_dispatchAllowed) return;
-            preRoll = _preRollProvider;
+            if (generation != PlaybackGeneration || ct.IsCancellationRequested || !_dispatchAllowed) return;
+            _preRollProvider?.ReleasePreRoll();
         }
-        preRoll?.ReleasePreRoll();
 
         int timeoutMs = Math.Max(maxTimeoutMs, 20);
         var sw = Stopwatch.StartNew();
@@ -691,6 +692,7 @@ public sealed class WasapiAudioPlayer : IDisposable
             bool playing;
             lock (_lock)
             {
+                if (generation != PlaybackGeneration) return;
                 playing = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
                 bytesLeft = _waveProvider?.BufferedBytes ?? 0;
             }
@@ -714,7 +716,8 @@ public sealed class WasapiAudioPlayer : IDisposable
         bool stillPlaying;
         lock (_lock)
         {
-            stillPlaying = _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
+            stillPlaying = generation == PlaybackGeneration &&
+                _wasapiOut != null && _wasapiOut.PlaybackState == PlaybackState.Playing;
         }
         if (stillPlaying && !ct.IsCancellationRequested)
         {

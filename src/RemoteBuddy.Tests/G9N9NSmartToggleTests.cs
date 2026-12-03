@@ -303,6 +303,27 @@ public class G9N9NSmartToggleTests
     }
 
     [Fact]
+    public async Task WinRtBluetoothManager_LateCloseCannotWriteToReplacementSession()
+    {
+        using var manager = new WinRtBluetoothManager();
+        var writes = new List<byte>();
+        manager.SendClosePacketHandlerForTest = session =>
+        {
+            writes.Add(session);
+            return Task.CompletedTask;
+        };
+
+        manager.Disconnect();
+        manager.SetSessionStateForTest(BluetoothSessionState.Streaming, sessionId: 42);
+        await manager.SendClosePacketAsync(41, connection: 0, session: 0);
+        await manager.SendClosePacketAsync(41, connection: 1, session: 0);
+        await manager.SendClosePacketAsync(42, connection: 1, session: 1);
+
+        Assert.Equal([(byte)42], writes);
+        Assert.Equal(BluetoothSessionState.Streaming, manager.SessionStateForTest);
+    }
+
+    [Fact]
     public async Task WinRtBluetoothManager_LateOpenWriteFailure_PreservesAcknowledgedVoiceSession()
     {
         var arbiter = new VoiceSessionArbiter();

@@ -10,6 +10,25 @@ namespace RemoteBuddy.Tests;
 public class UsbKeyboardDriverViewModelTests
 {
     [Fact]
+    public async Task SwitchingAwayAfterPreparationFailureClearsPreviousStatus()
+    {
+        using var driver = new UsbKeyboardDriverViewModel(
+            isAdministrator: () => true, finishVoiceSession: () => { }, prepare: _ => null)
+        {
+            IsRequired = true
+        };
+        string idleStatus = driver.StatusMessage;
+
+        await driver.PrepareCommand.ExecuteAsync(null);
+        Assert.Contains("准备失败", driver.StatusMessage);
+
+        driver.IsRequired = false;
+        driver.IsRequired = true;
+        Assert.Equal(idleStatus, driver.StatusMessage);
+        Assert.True(driver.PrepareCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task Prepare_IsExplicitAndLimitedToTheConfiguredTool()
     {
         var keyboard = new TestKeyboard();

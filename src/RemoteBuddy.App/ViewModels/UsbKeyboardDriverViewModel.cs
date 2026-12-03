@@ -33,8 +33,10 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     [NotifyCanExecuteChangedFor(nameof(PrepareCommand))]
     private bool _isRequired;
 
+    private const string DisabledStatus = "USB/IP 虚拟键盘已停用。";
+
     [ObservableProperty]
-    private string _statusMessage = "USB/IP 虚拟键盘已停用。";
+    private string _statusMessage = DisabledStatus;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PrepareCommand))]
@@ -55,8 +57,12 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
 
     partial void OnIsRequiredChanged(bool value)
     {
-        if (!value && CanDisable()) DisableCommand.Execute(null);
-        else if (value && NeedsElevation) StatusMessage = "本次运行使用普通用户权限。豆包语音快捷键需要先以管理员身份重启。";
+        if (!value)
+        {
+            if (CanDisable()) DisableCommand.Execute(null);
+            else if (!IsPreparing && !IsDisabling) StatusMessage = DisabledStatus;
+        }
+        else if (NeedsElevation) StatusMessage = "本次运行使用普通用户权限。豆包语音快捷键需要先以管理员身份重启。";
     }
 
     [RelayCommand]
@@ -93,7 +99,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
                 if (!_disposed)
                 {
                     StatusMessage = cancellation.IsCancellationRequested
-                        ? "USB/IP 虚拟键盘已停用。"
+                        ? DisabledStatus
                         : "USB/IP 虚拟键盘准备失败，请检查驱动状态后重试。";
                 }
                 return;
@@ -108,7 +114,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             if (!_disposed)
             {
                 StatusMessage = cancellation.IsCancellationRequested
-                    ? "USB/IP 虚拟键盘已停用。"
+                    ? DisabledStatus
                     : "USB/IP 虚拟键盘准备失败，请检查驱动状态后重试。";
             }
         }
@@ -145,7 +151,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             await Task.Run(() => DisposeKeyboard(keyboard));
             if (!_disposed)
             {
-                StatusMessage = "USB/IP 虚拟键盘已停用。";
+                StatusMessage = DisabledStatus;
                 IsDisabling = false;
             }
         }

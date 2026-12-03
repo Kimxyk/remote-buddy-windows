@@ -406,13 +406,16 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (IsExplicitExit || _isSystemShutdown) return;
+        if (DataContext is not MainViewModel vm) return;
 
-        if (DataContext is MainViewModel vm && vm.GeneralVm.MinimizeToTrayOnClose)
+        if (!IsExplicitExit && !_isSystemShutdown && vm.GeneralVm.MinimizeToTrayOnClose)
         {
             e.Cancel = true;
             Hide();
+            return;
         }
+
+        vm.CommonPhraseInserterForTest.RestorePendingClipboard();
     }
 
     private void OnWindowClosed(object? sender, EventArgs e)

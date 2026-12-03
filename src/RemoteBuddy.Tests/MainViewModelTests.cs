@@ -52,6 +52,7 @@ public class MainViewModelTests
 
         public CommonPhraseTarget? CaptureTarget() => CapturedTarget;
         public bool IsTargetActive(CommonPhraseTarget target) => TargetActive && Equals(CapturedTarget, target);
+        public void RestorePendingClipboard() { }
         public bool InsertText(string text, CommonPhraseTarget? expectedTarget = null)
         {
             if (expectedTarget != null && !IsTargetActive(expectedTarget)) return false;

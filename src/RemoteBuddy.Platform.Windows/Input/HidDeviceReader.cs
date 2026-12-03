@@ -331,13 +331,13 @@ public sealed class HidDeviceReader : IDisposable
                     AppLogger.Warn($"HID input ended: model={modelType}, path={path}", "HidDeviceReader");
                     break;
                 }
+                var report = buffer.AsSpan(0, bytesRead);
                 if (!loggedFirstReport)
                 {
                     loggedFirstReport = true;
-                    AppLogger.Info($"HID received first input report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}, path={path}", "HidDeviceReader");
+                    AppLogger.Info($"HID received first input report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}{FormatReportHex(report)} path={path}", "HidDeviceReader");
                 }
 
-                var report = buffer.AsSpan(0, bytesRead);
                 List<RemoteButton> buttons = [];
                 bool parsed = modelType switch
                 {
@@ -354,7 +354,7 @@ public sealed class HidDeviceReader : IDisposable
                 if (parsed && !loggedDecoded && buttons.Count > 0)
                 {
                     loggedDecoded = true;
-                    AppLogger.Info($"HID decoded button report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}, buttons={buttons.Count}, path={path}", "HidDeviceReader");
+                    AppLogger.Info($"HID decoded button report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}, buttons={buttons.Count}{FormatReportHex(report)} path={path}", "HidDeviceReader");
                 }
                 else if (!parsed && !loggedUnrecognized)
                 {

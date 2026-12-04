@@ -260,13 +260,14 @@ public sealed class HidDeviceReader : IDisposable
         return FindBestDevice(bluetoothAddress, vendorId)?.Path;
     }
 
-    public bool Start(string path, int reportLength = 0, RemoteModelType modelType = RemoteModelType.Unknown)
+    public bool Start(string path, int reportLength = 0, RemoteModelType modelType = RemoteModelType.Unknown,
+        HidDeviceInfo? deviceInfo = null)
     {
         Stop();
 
         try
         {
-            var info = QueryDeviceInfo(path);
+            var info = deviceInfo ?? QueryDeviceInfo(path);
             ActiveDeviceInfo = info;
             int effectiveReportLen = reportLength > 0
                 ? reportLength
@@ -288,8 +289,10 @@ public sealed class HidDeviceReader : IDisposable
             ActivePath = path;
 
             var ct = _cts.Token;
-            _readTask = Task.Run(() => ReadLoopAsync(handle, path, effectiveReportLen, modelType, ct), ct);
-            AppLogger.Info($"HidDeviceReader started successfully for: {path} (ReportLen={effectiveReportLen}, Model={modelType})", "HidDeviceReader");
+            bool? keyboardCollection = info is null ? null : info.UsagePage == 1 && info.Usage == 6;
+            _readTask = Task.Run(() => ReadLoopAsync(handle, path, effectiveReportLen, modelType, keyboardCollection, ct), ct);
+            string collection = info is null ? "unknown" : $"0x{info.UsagePage:X4}/0x{info.Usage:X4}";
+            AppLogger.Info($"HidDeviceReader started successfully for: {path} (ReportLen={effectiveReportLen}, Model={modelType}, Collection={collection})", "HidDeviceReader");
             return true;
         }
         catch (Exception ex)
@@ -308,10 +311,10 @@ public sealed class HidDeviceReader : IDisposable
             AppLogger.Warn($"HidDeviceReader: No matching HID device path found for address 0x{bluetoothAddress:X12}", "HidDeviceReader");
             return false;
         }
-        return Start(best.Path, best.InputReportByteLength, modelType);
+        return Start(best.Path, best.InputReportByteLength, modelType, best);
     }
 
-    private async Task ReadLoopAsync(SafeFileHandle handle, string path, int reportLength, RemoteModelType modelType, CancellationToken cancellationToken)
+    private async Task ReadLoopAsync(SafeFileHandle handle, string path, int reportLength, RemoteModelType modelType, bool? keyboardCollection, CancellationToken cancellationToken)
     {
         try
         {
@@ -321,7 +324,7 @@ public sealed class HidDeviceReader : IDisposable
             byte[] buffer = new byte[reportLength];
             bool loggedFirstReport = false;
             bool loggedDecoded = false;
-            bool loggedUnrecognized = false;
+            byte[]? lastNonButtonReport = null;
             while (!cancellationToken.IsCancellationRequested)
             {
                 int bytesRead = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -332,10 +335,11 @@ public sealed class HidDeviceReader : IDisposable
                     break;
                 }
                 var report = buffer.AsSpan(0, bytesRead);
+                string reportHex = FormatDiagnosticReport(report, modelType, keyboardCollection);
                 if (!loggedFirstReport)
                 {
                     loggedFirstReport = true;
-                    AppLogger.Info($"HID received first input report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}{FormatReportHex(report)} path={path}", "HidDeviceReader");
+                    AppLogger.Info($"HID received first input report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}{reportHex} path={path}", "HidDeviceReader");
                 }
 
                 List<RemoteButton> buttons = [];
@@ -354,16 +358,18 @@ public sealed class HidDeviceReader : IDisposable
                 if (parsed && !loggedDecoded && buttons.Count > 0)
                 {
                     loggedDecoded = true;
-                    AppLogger.Info($"HID decoded button report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}, buttons={buttons.Count}{FormatReportHex(report)} path={path}", "HidDeviceReader");
+                    AppLogger.Info($"HID decoded button report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}, buttons={buttons.Count}{reportHex} path={path}", "HidDeviceReader");
                 }
-                else if (!parsed && !loggedUnrecognized)
+                if (buttons.Count == 0 && reportHex.Length != 0 &&
+                    (lastNonButtonReport == null || !report.SequenceEqual(lastNonButtonReport)))
                 {
-                    loggedUnrecognized = true;
-                    AppLogger.Info($"HID received unrecognized report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}{FormatReportHex(report)} path={path}", "HidDeviceReader");
+                    lastNonButtonReport = report.ToArray();
+                    string outcome = parsed ? "no mapped buttons" : "unrecognized";
+                    AppLogger.Info($"HID input report: model={modelType}, reportId=0x{buffer[0]:X2}, len={bytesRead}, outcome={outcome}{reportHex} path={path}", "HidDeviceReader");
                 }
                 if (parsed)
                 {
-                    DispatchButtons(buttons, path, report);
+                    DispatchButtons(buttons, path, report, reportHex);
                 }
             }
         }
@@ -383,10 +389,23 @@ public sealed class HidDeviceReader : IDisposable
         }
     }
 
-    private static string FormatReportHex(ReadOnlySpan<byte> report) =>
-        report.IsEmpty ? string.Empty : $" report={Convert.ToHexString(report)}";
+    internal static string FormatDiagnosticReport(ReadOnlySpan<byte> report, RemoteModelType model, bool? keyboardCollection = false)
+    {
+        // Keep decoded button events, but never record raw bytes from a keyboard
+        // collection or a direct HID reader that could not identify its collection.
+        if (keyboardCollection != false || report.IsEmpty || model == RemoteModelType.Unknown)
+            return string.Empty;
+        // T1's rear QWERTY report carries typing rather than remote-button diagnostics.
+        if (model == RemoteModelType.T1Remote &&
+            (report.Length == 8 || (report.Length == 9 && report[0] == T1RemoteProtocol.KeyboardReportId) ||
+                (report.Length >= 3 &&
+                report[0] is not (T1RemoteProtocol.ConsumerReportId or T1RemoteProtocol.SystemControlReportId
+                    or T1RemoteProtocol.MouseReportId or T1RemoteProtocol.VendorReportId))))
+            return string.Empty;
+        return $" report={Convert.ToHexString(report)}";
+    }
 
-    private void DispatchButtons(List<RemoteButton> currentButtons, string path, ReadOnlySpan<byte> report)
+    private void DispatchButtons(List<RemoteButton> currentButtons, string path, ReadOnlySpan<byte> report, string reportHex)
     {
         var currentSet = new HashSet<RemoteButton>(currentButtons);
         var released = new List<RemoteButton>();
@@ -407,7 +426,7 @@ public sealed class HidDeviceReader : IDisposable
         }
 
         if (released.Count == 0 && pressed.Count == 0) return;
-        string details = $"reportId=0x{report[0]:X2} len={report.Length}{FormatReportHex(report)} path={path}";
+        string details = $"reportId=0x{report[0]:X2} len={report.Length}{reportHex} path={path}";
         foreach (var btn in released)
         {
             AppLogger.Info($"HidDeviceReader event: {btn} Up {details}", "HidDeviceReader");

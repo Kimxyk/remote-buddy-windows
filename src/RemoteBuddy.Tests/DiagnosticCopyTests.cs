@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Remote Buddy Contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+using RemoteBuddy.App.Services;
 using RemoteBuddy.App.ViewModels;
 using RemoteBuddy.App.Views.Pages;
 using RemoteBuddy.Core.Bluetooth;
@@ -120,6 +121,70 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
+    public void LocalAndCopiedLogsKeepRemoteControlBytesButExcludeTypingAndAudioSamples()
+    {
+        var input = RemoteBuddy.Platform.Windows.Input.HidDeviceReader.FormatDiagnosticReport(
+            [2, 0x21, 2], RemoteModelType.T1Remote);
+        var keyboard = RemoteBuddy.Platform.Windows.Input.HidDeviceReader.FormatDiagnosticReport(
+            [1, 0, 0, 4, 5, 6, 0, 0, 0], RemoteModelType.T1Remote);
+        var sync = RemoteBuddy.Platform.Windows.Bluetooth.WinRtBluetoothManager.FormatControlDiagnostic(
+            [0x0A, 0, 0, 42, 0xDE, 0xAD, 6]);
+        AppLogger.Info($"remote=0xAABBCCDDEEFF{input}");
+        AppLogger.Info($"keyboard report length=9{keyboard}");
+        AppLogger.Info(sync);
+
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        foreach (string text in new[] { File.ReadAllText(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
+        {
+            Assert.Contains("remote=0xAABBCCDDEEFF report=022102", text);
+            Assert.Contains("frame=42", text);
+            Assert.DoesNotContain("010000040506", text);
+            Assert.DoesNotContain("DEAD", text);
+        }
+    }
+
+    [Fact]
+    public void MappingDiagnosticsKeepAppIdentityWithoutPersistingTheForegroundPath()
+    {
+        var config = new ConfigService(Path.Combine(_tempLogDir, "config.json"));
+        using var vm = new MainViewModel(config, new StubBluetoothManager());
+        var remote = new RemoteDevice { BluetoothAddress = 0xAABBCCDDEEFF };
+        const string path = @"C:\Users\PrivateAccount\AppData\Editor.exe";
+        var foreground = new ForegroundApplication(123, path, "Example.Editor", 0);
+        vm.LogMappingResolution(remote, RemoteButton.Menu, MainViewModel.InputSource.RawInput, foreground, null, false);
+
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        foreach (string text in new[] { File.ReadAllText(AppLogger.CurrentLogFilePath), snapshot.BuildClipboardText() })
+        {
+            Assert.Contains("foregroundExe=Editor.exe, foregroundPfn=Example.Editor", text);
+            Assert.DoesNotContain("PrivateAccount", text);
+        }
+    }
+
+    [Fact]
+    public void DiagnosticCopy_PreservesPreviousProcessAndRotatedEvidenceAfterNewEntry()
+    {
+        AppLogger.Initialize(_tempLogDir, maxSizeBytes: 1200);
+        const string evidence = "addr=0xAABBCCDDEEFF button=Menu report=022102";
+        AppLogger.Info(evidence);
+        AppLogger.Info(new string('x', 1200));
+        AppLogger.Info("Before restart");
+        Assert.Contains(evidence, File.ReadAllText(Path.Combine(_tempLogDir, "app.1.log")));
+        AppLogger.ResetForTesting();
+        AppLogger.Initialize(_tempLogDir);
+        AppLogger.Info("After restart");
+
+        var snapshot = new WindowsDiagnosticSnapshot(
+            "app", "Windows", "x64", false, false, 0, "", "", "", "", "", "", "", "", true, true, "", null);
+        var copied = snapshot.BuildClipboardText();
+        Assert.Contains(evidence, copied);
+        Assert.True(copied.IndexOf(evidence, StringComparison.Ordinal) <
+                    copied.IndexOf("After restart", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AboutViewModel_CopyDiagnosticSummary_WritesSummaryAndRecentLogsAndAuditLog()
     {
         AppLogger.Info(@"Initialized path C:\Users\tester\AppData\Roaming\RemoteBuddy\logs\app.log", "Startup");
@@ -184,7 +249,7 @@ public class DiagnosticCopyTests : IDisposable
     }
 
     [Fact]
-    public void MainViewModel_BuildDiagnosticSnapshot_OmitsPersonalizedDeviceNameAndCapturesHardwareModel()
+    public void MainViewModel_BuildDiagnosticSnapshot_IncludesDeviceNameAndHardwareModel()
     {
         string configPath = Path.Combine(Path.GetTempPath(), $"diag-mvm-{Guid.NewGuid():N}.json");
         try
@@ -219,7 +284,10 @@ public class DiagnosticCopyTests : IDisposable
 
             Assert.True(snapshot.RemoteConnected);
             Assert.Contains("XiaomiRC003/ARN9 fw=1.2.3", snapshot.RemoteModel);
-            Assert.DoesNotContain("Living Room Personal Secret Name", text);
+            Assert.Contains("name='Living Room Personal Secret Name'", text);
+            Assert.Contains("addr=0xC05D39F86E0C", text);
+            Assert.Contains("manufacturer=", text);
+            Assert.Contains("hid=", text);
         }
         finally
         {

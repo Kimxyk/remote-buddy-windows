@@ -644,7 +644,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 HandleDeviceButton(address, button, down, InputSource.HidReader);
         });
         reader.ReadEnded += () => RunOnUi(() => RemoveHidReader(address, reader));
-        if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType))
+        if (!reader.Start(info.Path, info.InputReportByteLength, device.ModelType, info))
         {
             _hidReaders.Remove(address);
             reader.Dispose();
@@ -1526,7 +1526,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// or by legacy path fallback. Signatures are deduplicated per device to
     /// avoid flooding the log on repeated presses in the same application.
     /// </summary>
-    private void LogMappingResolution(
+    internal void LogMappingResolution(
         RemoteDevice device,
         RemoteButton button,
         InputSource source,
@@ -1535,9 +1535,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         bool usesApplicationOverride)
     {
         ulong address = device.BluetoothAddress;
-        string foregroundExe = foreground?.ExecutablePath is { Length: > 0 } path
-            ? Path.GetFileName(path)
-            : "<none>";
+        string? foregroundPath = foreground?.ExecutablePath;
+        string foregroundExe = string.IsNullOrEmpty(foregroundPath) ? "<none>" : Path.GetFileName(foregroundPath);
         string foregroundPfn = foreground?.PackageFamilyName ?? "<none>";
 
         var matchedProfile = device.ApplicationButtonProfiles.FirstOrDefault(profile =>
@@ -1549,7 +1548,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var resolution = $"kind={(usesApplicationOverride ? "app" : "generic")}, profilePfn={profilePfn}, " +
             $"matchBy={matchReason}, action={resolvedAction}";
-        string signature = $"{foregroundExe}|{foregroundPfn}|{resolution}";
+        string signature = $"{foregroundPath}|{foregroundPfn}|{resolution}";
         if (!_loggedMappingResolutions.Add((address, button, signature))) return;
 
         AppLogger.Info(
@@ -1872,13 +1871,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             string fwDetail = !string.IsNullOrWhiteSpace(hwInfo?.FirmwareRevision)
                 ? $" fw={hwInfo.FirmwareRevision}"
                 : string.Empty;
-            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail}");
+            string identity = $"addr=0x{addr:X12} name='{dev?.Name ?? "unknown"}'";
+            string details = $"manufacturer='{hwInfo?.ManufacturerName ?? "unknown"}' " +
+                $"vidPid={hwInfo?.VendorProductId ?? "unknown"} hid={hwInfo?.HidVersionText ?? "unknown"} " +
+                $"hardware={hwInfo?.HardwareRevision ?? "unknown"} software={hwInfo?.SoftwareRevision ?? "unknown"} " +
+                $"voice='{hwInfo?.VoiceProtocol ?? "unknown"}' audio='{hwInfo?.AudioFormat ?? "unknown"}'";
+            modelDescriptions.Add($"{modelType}{hwDetail}{fwDetail} {identity} {details}");
         }
 
         if (modelDescriptions.Count == 0 &&
             _configService.Current.Devices.FirstOrDefault(d => d.Id == _configService.Current.SelectedDeviceId) is { } selected)
         {
-            modelDescriptions.Add($"{selected.ModelType} (selected)");
+            modelDescriptions.Add($"{selected.ModelType} (selected) addr=0x{selected.BluetoothAddress:X12} name='{selected.Name}'");
         }
 
         string remoteModelSummary = modelDescriptions.Count > 0 ? string.Join(", ", modelDescriptions) : "none";

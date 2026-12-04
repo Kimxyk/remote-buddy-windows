@@ -3,6 +3,8 @@
 
 using RemoteBuddy.Core.Models;
 using RemoteBuddy.Core.Protocols;
+using RemoteBuddy.Platform.Windows.Input;
+using RemoteBuddy.Platform.Windows.Bluetooth;
 using Xunit;
 
 namespace RemoteBuddy.Tests;
@@ -101,6 +103,37 @@ public class T1RemoteProtocolTests
         byte[] releaseReport = [2, 0x00, 0x00];
         Assert.True(T1RemoteProtocol.TryParseReport(releaseReport, out buttons, out _));
         Assert.Empty(buttons);
+    }
+
+    [Fact]
+    public void HidDiagnostics_PreserveRemoteReportsWithoutLoggingRearKeyboardPayload()
+    {
+        byte[] consumer = [2, 0x21, 0x02];
+        byte[] keyboard = [1, 0, 0, 0x04, 0x05, 0x06, 0, 0, 0];
+        Assert.Equal(" report=022102", HidDeviceReader.FormatDiagnosticReport(consumer, RemoteModelType.T1Remote));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard, RemoteModelType.T1Remote));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard.AsSpan(1), RemoteModelType.T1Remote));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(keyboard, RemoteModelType.XiaomiRC003, keyboardCollection: true));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(consumer, RemoteModelType.T1Remote, keyboardCollection: true));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport(consumer, RemoteModelType.T1Remote, keyboardCollection: null));
+        Assert.Empty(HidDeviceReader.FormatDiagnosticReport([0x7F, 0, 1, 2, 3, 4, 5, 6, 7], RemoteModelType.T1Remote));
+        Assert.Equal(" report=040001020304050607",
+            HidDeviceReader.FormatDiagnosticReport([0x04, 0, 1, 2, 3, 4, 5, 6, 7], RemoteModelType.T1Remote));
+        Assert.Equal(" report=5A0001020304050607",
+            HidDeviceReader.FormatDiagnosticReport([0x5A, 0, 1, 2, 3, 4, 5, 6, 7], RemoteModelType.T1Remote));
+    }
+
+    [Fact]
+    public void AtvvDiagnostics_PreserveStopControlAndExcludeAudioPredictor()
+    {
+        string stop = WinRtBluetoothManager.FormatControlDiagnostic([0x00, 0x01]);
+        Assert.Contains("bytes=0001", stop);
+        string sync = WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0, 0, 42, 0xDE, 0xAD, 6]);
+        Assert.Contains("frame=42", sync);
+        Assert.Contains("stepIndex=6", sync);
+        Assert.DoesNotContain("DEAD", sync);
+        Assert.Equal("ATVV control in: opcode=0x0A, len=6, malformed=true",
+            WinRtBluetoothManager.FormatControlDiagnostic([0x0A, 0, 0, 42, 0xDE, 0xAD]));
     }
 
     [Fact]

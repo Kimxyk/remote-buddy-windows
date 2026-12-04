@@ -281,9 +281,6 @@ public partial class MappingViewModel : ObservableObject
     [ObservableProperty]
     private MappingItemViewModel? _selectedMapping;
 
-    [ObservableProperty]
-    private bool _isMappingSelectionLocked = true;
-
     private bool _isVoiceActive;
     public bool IsVoiceActive
     {
@@ -343,6 +340,14 @@ public partial class MappingViewModel : ObservableObject
     public ObservableCollection<ActionOptionViewModel> VisibleActionOptions { get; } = new();
     public ObservableCollection<CustomApplicationItemViewModel> CustomApplications { get; } = new();
 
+    // The common-phrase category is laid out as two groups instead of the plain action grid.
+    public ActionOptionViewModel? PhraseOpenOption =>
+        VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.OpenCommonPhrases);
+    public ActionOptionViewModel? PhraseSnippetOption =>
+        VisibleActionOptions.FirstOrDefault(option => option.Action == ButtonAction.TextSnippet);
+    public bool HasPhraseOpenOption => PhraseOpenOption != null;
+    public bool HasPhraseSnippetOption => PhraseSnippetOption != null;
+
     public IReadOnlySet<RemoteButton> ActiveButtons => _activeButtons;
 
     internal event Action<RemoteButton>? HardwareButtonPressed;
@@ -398,7 +403,8 @@ public partial class MappingViewModel : ObservableObject
 
     public bool ShowCategoryGrid => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked;
     public bool ShowDirectPassthroughHelp => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.DirectPassthrough;
-    public bool ShowCommonPhrasesAdjustTile => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.CommonPhrases;
+    public bool ShowGenericActionGrid => ShowCategoryGrid && SelectedCategory != ButtonActionCategory.CommonPhrases;
+    public bool ShowPhraseActionRow => ShowCategoryGrid && SelectedCategory == ButtonActionCategory.CommonPhrases;
     public bool ShowCustomShortcutEditor => !IsDirectPassthroughLockActive && !IsNativeKeyboardLocked && SelectedCategory == ButtonActionCategory.Custom && ButtonActionCatalog.UsesShortcut(EditingConfiguredAction.Action);
     public bool ShowTemporaryVoiceShortcutHelp => ShowCustomShortcutEditor && EditingConfiguredAction.Action == ButtonAction.TemporaryVoiceShortcut;
     public bool TemporaryVoiceShortcutMatchesDefault => ShowTemporaryVoiceShortcutHelp &&
@@ -933,7 +939,7 @@ public partial class MappingViewModel : ObservableObject
         if (isDown)
         {
             _activeButtons.Add(button);
-            if (!IsMappingSelectionLocked) SelectButton(button);
+            SelectButton(button);
             HardwareButtonPressed?.Invoke(button);
         }
         else
@@ -1316,7 +1322,12 @@ public partial class MappingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowRepeatNeedsClickWarning));
         OnPropertyChanged(nameof(ShowCategoryGrid));
         OnPropertyChanged(nameof(ShowDirectPassthroughHelp));
-        OnPropertyChanged(nameof(ShowCommonPhrasesAdjustTile));
+        OnPropertyChanged(nameof(ShowGenericActionGrid));
+        OnPropertyChanged(nameof(ShowPhraseActionRow));
+        OnPropertyChanged(nameof(PhraseOpenOption));
+        OnPropertyChanged(nameof(PhraseSnippetOption));
+        OnPropertyChanged(nameof(HasPhraseOpenOption));
+        OnPropertyChanged(nameof(HasPhraseSnippetOption));
         OnPropertyChanged(nameof(ShowCustomShortcutEditor));
         OnPropertyChanged(nameof(ShowTemporaryVoiceShortcutHelp));
         OnPropertyChanged(nameof(TemporaryVoiceShortcutMatchesDefault));

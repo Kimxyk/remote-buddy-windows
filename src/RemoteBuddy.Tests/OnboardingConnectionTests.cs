@@ -11,6 +11,74 @@ namespace RemoteBuddy.Tests;
 
 public class OnboardingConnectionTests
 {
+    [Theory]
+    [InlineData(false, WizardMode.Full, WizardMode.Full)]
+    [InlineData(false, WizardMode.Integration, WizardMode.Integration)]
+    [InlineData(false, null, null)]
+    [InlineData(true, null, WizardMode.Full)]
+    [InlineData(true, WizardMode.Full, WizardMode.Full)]
+    public void StartupResumesTheDraftWizardEvenAfterInitialSetup(bool needsInitialSetup, WizardMode? mode, WizardMode? expected)
+    {
+        Assert.Equal(expected, RemoteBuddy.App.App.GetStartupWizardMode(needsInitialSetup, mode));
+    }
+
+    [Fact]
+    public void ElevationRelaunchResumesTranscriptionWithTheUnsavedInputTool()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-elevation-{Guid.NewGuid():N}.json");
+        Guid id = Guid.NewGuid();
+        var draft = new OnboardingElevationDraft(WizardMode.Integration, WizardStep.TranscriptionVerify, TargetInputTool.Chatterfly,
+            VoiceTriggerMode.HoldToTalk, "Ctrl+Shift+B", null);
+        try
+        {
+            Assert.True(draft.TrySave(path, id));
+            var restored = Assert.IsType<OnboardingElevationDraft>(OnboardingElevationDraft.Consume(path, id));
+            Assert.Equal(draft, restored);
+            Assert.Null(OnboardingElevationDraft.Consume(path, id));
+
+            var config = new ConfigService(path);
+            using var manager = new WinRtBluetoothManager();
+            using var wizard = new OnboardingViewModel(config, manager, restored.Mode);
+            wizard.ResumeAfterElevation(restored);
+
+            Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
+            Assert.Equal(TargetInputTool.Chatterfly, wizard.SelectedTool);
+            Assert.Equal("Ctrl+Shift+B", wizard.ShortcutText);
+            Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+        }
+        finally
+        {
+            OnboardingElevationDraft.Delete(path, id);
+        }
+    }
+
+    [Theory]
+    [InlineData("DoubaoInput")]
+    [InlineData("Chatterfly")]
+    public void IntegrationChecksNewToolPermissionsBeforeTranscription(string preset)
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-tool-permissions-{Guid.NewGuid():N}.json"));
+        using var manager = new WinRtBluetoothManager();
+        using var driver = new UsbKeyboardDriverViewModel(() => false, () => { });
+        using var wizard = new OnboardingViewModel(config, manager, WizardMode.Integration)
+        {
+            UsbKeyboardDriver = driver
+        };
+        wizard.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) driver.IsRequired = wizard.UsesUsbKeyboard;
+        };
+
+        wizard.ApplyPreset(preset);
+        wizard.NextStep();
+        Assert.Equal(WizardStep.ImeConfig, wizard.CurrentWizardStep);
+        Assert.Contains("权限与驱动", wizard.ValidationError);
+
+        wizard.ApplyPreset("WeChatInput");
+        wizard.NextStep();
+        Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
+    }
+
     [Fact]
     public void SkipSetupPersistsWithoutMarkingWizardVerified()
     {

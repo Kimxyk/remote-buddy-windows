@@ -30,6 +30,15 @@ public enum OrdinaryButtonCaptureStatus
     Decoded
 }
 
+[Flags]
+public enum OrdinaryButtonCaptureSource
+{
+    None = 0,
+    RawInput = 1,
+    DirectHid = 2,
+    Etw = 4
+}
+
 public partial class RemoteDevice : ObservableObject
 {
     [ObservableProperty]
@@ -99,13 +108,37 @@ public partial class RemoteDevice : ObservableObject
     [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
     private OrdinaryButtonCaptureStatus _ordinaryButtonCapture;
 
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private OrdinaryButtonCaptureSource _ordinaryButtonCaptureSources;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    [NotifyPropertyChangedFor(nameof(OrdinaryButtonCaptureSummary))]
+    private bool _ordinaryEtwReportTruncated;
+
     [JsonIgnore]
-    public string OrdinaryButtonCaptureSummary => OrdinaryButtonCapture switch
+    public string OrdinaryButtonCaptureSummary
     {
-        OrdinaryButtonCaptureStatus.Decoded => "本次连接已识别普通按键",
-        OrdinaryButtonCaptureStatus.MissingKeyCode => "检测到按键活动，Windows 未提供键码",
-        _ => "尚未验证"
-    };
+        get
+        {
+            if (OrdinaryButtonCapture == OrdinaryButtonCaptureStatus.MissingKeyCode)
+                return "ETW 检测到按键活动，Windows 未提供键码。";
+            if (OrdinaryButtonCapture != OrdinaryButtonCaptureStatus.Decoded)
+                return "本次连接尚未验证。按一下方向键或确认键即可检测。";
+
+            bool hid = (OrdinaryButtonCaptureSources &
+                (OrdinaryButtonCaptureSource.RawInput | OrdinaryButtonCaptureSource.DirectHid)) != 0;
+            bool etw = OrdinaryButtonCaptureSources.HasFlag(OrdinaryButtonCaptureSource.Etw);
+            if (hid && etw) return "已通过标准输入和 ETW 收到普通按键。";
+            if (etw) return "已通过 ETW 收到普通按键。";
+            if (hid) return OrdinaryEtwReportTruncated
+                ? "已通过标准输入收到普通按键，ETW 报告不完整。"
+                : "已通过标准输入收到普通按键。";
+            return "本次连接已收到普通按键。";
+        }
+    }
 
     [JsonIgnore]
     public bool HasHidInfo => !string.IsNullOrEmpty(HidDevicePath);
@@ -374,7 +407,10 @@ public class InputToolConfig
     [JsonIgnore]
     public bool UsesUsbIpShortcut => UsesUsbIp(Tool);
 
-    public static bool UsesUsbIp(TargetInputTool tool) => tool == TargetInputTool.DoubaoInput;
+    // Doubao and Chatterfly both filter injected keystrokes, so SendInput cannot wake them.
+    // They need the hardware-level USB/IP virtual keyboard instead.
+    public static bool UsesUsbIp(TargetInputTool tool) =>
+        tool is TargetInputTool.DoubaoInput or TargetInputTool.Chatterfly;
 }
 
 public enum ColorMode

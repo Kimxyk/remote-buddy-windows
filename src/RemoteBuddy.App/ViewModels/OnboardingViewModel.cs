@@ -40,23 +40,25 @@ public sealed record VoiceShortcutOption(string Label, string Value, bool IsCust
 
 public partial class OnboardingViewModel : ObservableObject, IDisposable
 {
-    public const string VoiceKeySettingsTitle = "语音键设置";
-    public const string VoiceTriggerModeLabel = "触发方式";
-    public const string VoiceShortcutLabel = "触发快捷键";
+    public const string IntegrationSettingsTitle = "集成设置";
+    public const string VoiceTriggerModeLabel = "输入工具激活方式";
+    public const string VoiceShortcutLabel = "输入工具快捷键";
+    public const string HoldShortcutLabel = "长按快捷键";
+    public const string TapShortcutLabel = "点按快捷键切换";
 
     public const string MicrophoneSetup = "如果输入工具支持自动检测或自动选择麦克风，可以优先试用该选项，保留电脑麦克风的日常用法。如果自动模式没有收到遥控器语音，请手动选择虚拟麦克风 CABLE Output (VB-Audio Virtual Cable)。";
 
     private const string WindowsDictationMicrophoneSetup = "使用遥控器听写时，在 Windows「设置 → 系统 → 声音 → 输入」中选择 CABLE Output (VB-Audio Virtual Cable)。";
 
-    public const string WeChatVoiceSetup = "在微信输入法的「语音输入」设置中，开启「快捷键全局生效」和「按住说话」。在 Remote Buddy 中也选择「按住说话」，并使用相同的快捷键。";
+    public const string WeChatVoiceSetup = "在微信输入法的「语音输入」设置中，开启「快捷键全局生效」和「按住说话」。在 Remote Buddy 中选择「长按快捷键」，并使用相同的快捷键。";
 
-    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。选择「按住说话」。以管理员身份运行 Remote Buddy，在转写验收中准备 USB/IP 虚拟键盘。";
+    public const string DoubaoVoiceSetup = "在豆包的「语音输入」设置中，将「全局唤起语音」设为「持续模式」，并让长按快捷键与 Remote Buddy 一致，包括左右修饰键。在 Remote Buddy 中选择「长按快捷键」。此工具需要虚拟键盘。请在「权限与驱动」查看权限和状态。";
 
-    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」，并使用与 Remote Buddy 一致的快捷键。麦克风可在「音频设置 → 麦克风」中调整。选择「按住说话」，并用遥控器完成转写验收。";
+    public const string ChatterflyVoiceSetup = "在腾讯 Chatterfly 的「设置 → 语音设置」中，开启「快捷键全局可用」并设置语音快捷键。在 Remote Buddy 中选择「长按快捷键」，并使用相同的快捷键。此工具需要虚拟键盘。请在「权限与驱动」查看权限和状态。";
 
-    public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「单击切换」。";
+    public const string TypelessVoiceSetup = "在 Typeless 的快捷键设置中，将听写快捷键设为与 Remote Buddy 一致。Remote Buddy 的 Typeless 预设使用 Ctrl+Alt+V，默认采用「点按快捷键切换」。";
 
-    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的按住说话快捷键一致（Windows 默认 Ctrl+Win），并选择「按住说话」。";
+    public const string WisprFlowVoiceSetup = "在 Wispr Flow 中完成设置。麦克风可在「设置 → General → Microphone」中调整。保持两边的快捷键一致（Windows 默认 Ctrl+Win），并在 Remote Buddy 中选择「长按快捷键」。";
 
     private const string WizardMicrophoneSetup = "如果工具支持「自动检测」，平时可用键盘热键配合电脑或耳机麦克风听写。用遥控器时，确认自动模式能收到遥控器语音。也可手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。";
 
@@ -115,8 +117,8 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         WizardMode.DeviceOnly => SelectedDevice != null
             ? $"遥控器「{SelectedDevice.Name}」已成功连接并完成测试。点击“完成”即可保存至您的遥控器列表并开始使用。"
             : "遥控器已成功连接并完成测试。点击“完成”即可保存至您的遥控器列表并开始使用。",
-        WizardMode.Integration => $"已成功配置「{GetToolDisplayName(SelectedTool)}」语音输入法（快捷键 {ShortcutText}）。语音键已设为{(IsHoldToTalk ? "按住说话" : "单击切换")}。",
-        _ => "所有音频链路与输入法快捷键已就绪。在任意应用程序或文档中，拿起遥控器按住说话即可畅享语音输入。"
+        WizardMode.Integration => $"已成功配置「{GetToolDisplayName(SelectedTool)}」语音输入法（快捷键 {ShortcutText}）。输入工具激活方式为「{(IsHoldToTalk ? HoldShortcutLabel : TapShortcutLabel)}」。",
+        _ => "所有音频链路与输入法快捷键已就绪。在任意应用程序或文档中，按遥控器支持的方式开始和结束收音。"
     };
 
     private static string GetToolDisplayName(TargetInputTool tool) => tool switch
@@ -286,39 +288,41 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
                     "将「全局唤起语音」设为「持续模式」，在其他应用或输入法中也能唤起豆包语音。",
                     WizardMicrophoneSetup),
                 TargetInputTool.Chatterfly => (
-                    "在腾讯 Chatterfly 的「设置 → 语音设置」中使用按住说话。",
-                    "将语音输入快捷键改为上方设置的热键。",
-                    "开启「快捷键全局可用」，在其他应用中也能唤起 Chatterfly。",
-                    "打开「音频设置 → 麦克风」。" + WizardMicrophoneSetup),
+                    IsHoldToTalk
+                        ? "Chatterfly 的「语音输入」支持按住快捷键。上方选择「长按快捷键」时，Remote Buddy 会在收音期间保持该快捷键按下。"
+                        : "Chatterfly 的「语音输入」支持短按快捷键。上方选择「点按快捷键切换」时，Remote Buddy 会在开始和结束收音时各发送一次快捷键。",
+                    "将「语音输入」的快捷键改为上方设置的热键，且不要与「指令模式」「翻译」的快捷键重复。",
+                    "开启「快捷键全局可用」，在其他应用或输入法中也能唤起 Chatterfly。",
+                    "打开「设置 → 语音设置 → 麦克风」。保持「自动检测」时走 Windows 默认输入；用遥控器时先确认能收到遥控器语音，收不到就手动选 CABLE Output (VB-Audio Virtual Cable)，固定使用遥控器麦克风。"),
                 TargetInputTool.Typeless => (
-                    "Typeless 听写按一次开始、再按一次结束，预设会选中「单击切换」。",
+                    "Typeless 听写按一次开始、再按一次结束，预设会选中「点按快捷键切换」。",
                     "在 Typeless 的「快捷键」设置中，将听写快捷键改为上方设置的热键。",
                     "启动 Typeless 并保持运行，听写快捷键可以从当前输入框唤起听写。",
                     "打开 Typeless 的「音频 → 麦克风」。「自动检测」跟随 Windows 默认输入。" + WizardMicrophoneSetup),
                 TargetInputTool.WisprFlow => (
-                    "推荐使用 Flow 的按住说话。若选择「单击切换」，请使用 Flow 的免提快捷键。",
+                    "推荐使用 Flow 的按住说话。若上方选择「点按快捷键切换」，请使用 Flow 的免提快捷键。",
                     "打开 Flow 的「Shortcuts」，把所用模式的快捷键改为上方设置的热键。",
                     "登录 Flow 并保持它运行，即可在其他应用中用快捷键唤起听写。",
                     "打开「设置 → General → Microphone」。「自动检测」跟随 Windows 默认输入。" + WizardMicrophoneSetup),
                 TargetInputTool.WindowsDictation => (
-                    "Windows 听写使用单击唤起，预设会选中「单击切换」。",
+                    "Windows 听写使用单击唤起，预设会选中「点按快捷键切换」。",
                     "使用 Windows 系统热键 Win+H，上方热键也设为 Win+H。",
                     "将光标放在任意可编辑文本框，系统热键即可唤起听写。",
                     WindowsDictationMicrophoneSetup + "用键盘听写时，可在同一位置切回电脑或耳机麦克风。"),
                 _ => (
-                    "目标工具支持按住说话时，推荐两边都用按住说话。如果只支持单击切换，上方也请选择「单击切换」。",
+                    "按输入工具的快捷键行为设置上方选项。支持长按时，选择「长按快捷键」。使用点按开始和结束时，选择「点按快捷键切换」。",
                     "将目标工具的语音热键改为上方设置的热键。",
                     "如果工具提供全局热键或全局唤起开关，请打开，使它在其他应用前台时也能听写。",
                     WizardMicrophoneSetup)
             };
-            return $"1. 触发模式　{mode}\n2. 热键　{shortcut}\n3. 全局唤起　{global}\n4. 麦克风　{microphone}";
+            return $"1. 快捷键激活方式　{mode}\n2. 热键　{shortcut}\n3. 全局唤起　{global}\n4. 麦克风　{microphone}";
         }
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHoldToTalk))]
     [NotifyPropertyChangedFor(nameof(IsClickToToggle))]
-    [NotifyPropertyChangedFor(nameof(TranscriptionInstructions))]
+    [NotifyPropertyChangedFor(nameof(InputToolSetupInstructions))]
     private VoiceTriggerMode _triggerMode;
 
     public bool IsHoldToTalk
@@ -340,14 +344,10 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             if (SelectedTool == TargetInputTool.Custom)
             {
                 string shortcut = string.IsNullOrWhiteSpace(ShortcutText) ? "已配置的快捷键" : ShortcutText;
-                return IsHoldToTalk
-                    ? $"请先确认第三方语音工具已在监听快捷键（{shortcut}）。按住遥控器语音键说话，松开后核对转写。工具只在自己的窗口显示结果时，可在该工具内核对。"
-                    : $"请先确认第三方语音工具已在监听快捷键（{shortcut}）。按一下遥控器语音键开始说话、再按一下结束。工具只在自己的窗口显示结果时，可在该工具内核对。";
+                return $"请先确认第三方语音工具已在监听快捷键（{shortcut}）。按遥控器的语音键设置开始和结束收音，再核对转写。工具只在自己的窗口显示结果时，可在该工具内核对。";
             }
 
-            return IsHoldToTalk
-                ? "点击下方输入框，按住语音键说一句话，松开后核对转写结果。"
-                : "点击下方输入框，按一下语音键开始说话，再按一下结束，然后核对转写结果。";
+            return "点击下方输入框，按遥控器的语音键设置开始收音，说一句话并结束收音，再核对转写结果。";
         }
     }
 
@@ -689,6 +689,25 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         UpdateStepMetadata();
     }
 
+    internal OnboardingElevationDraft CreateElevationDraft() =>
+        new(Mode, CurrentWizardStep, SelectedTool, TriggerMode, ShortcutText, SelectedDevice);
+
+    internal void ResumeAfterElevation(OnboardingElevationDraft draft)
+    {
+        SelectedTool = draft.Tool;
+        TriggerMode = draft.TriggerMode;
+        ShortcutText = draft.Shortcut;
+        SyncShortcutOptionFromText(ShortcutText);
+        if (draft.Device is { BluetoothAddress: not 0 } device)
+        {
+            var candidate = DiscoveredDevices.FirstOrDefault(item => item.BluetoothAddress == device.BluetoothAddress);
+            if (candidate == null) DiscoveredDevices.Add(device);
+            else DiscoveredDevices[DiscoveredDevices.IndexOf(candidate)] = device;
+            _ = ConnectDeviceAsync(device);
+        }
+        CurrentStep = Array.IndexOf(_activeSteps, draft.Step) + 1;
+    }
+
     private bool _isDisposed = false;
     private int _connectAttemptId;
     private readonly HashSet<ulong> _attemptedDeviceAddresses = [];
@@ -939,6 +958,11 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
 
     public bool ValidateToolConfig()
     {
+        if (UsesUsbKeyboard && UsbKeyboardDriver?.NeedsElevation == true)
+        {
+            ValidationError = "当前语音输入工具需要管理员权限。请在「权限与驱动」完成授权后继续。";
+            return false;
+        }
         if (!NativeInputSender.TryParseShortcut(ShortcutText, out _, out _))
         {
             ValidationError = "请输入或录制有效的语音快捷键（如 RAlt、Ctrl+F5、Win+H）；快捷键不能为空。";

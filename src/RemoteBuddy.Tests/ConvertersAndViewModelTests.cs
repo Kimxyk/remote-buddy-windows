@@ -458,6 +458,115 @@ public class ConvertersAndViewModelTests
     }
 
     [Fact]
+    public void EnvironmentOverviewRequiresBluetoothSetupAndOnlyChecksKeyboardWhenSelected()
+    {
+        using var bluetooth = new DummyBluetoothManager();
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-permissions-{Guid.NewGuid():N}.json"));
+        using var general = new GeneralViewModel(config, bluetooth, () => { }, _ => { });
+        using var keyboard = new UsbKeyboardDriverViewModel(() => false, () => { });
+        bool configured = true;
+        var environment = new EnvironmentViewModel(() => false, () => configured, () => 0) { UsbKeyboardDriver = keyboard };
+        general.ObservePermissionDetails(environment);
+        general.DriverStatus = DriverReadinessStatus.Ready;
+        general.CableOutputStatus = CableOutputReadiness.Active;
+        environment.EtwStatus = EtwCaptureStatus.RunningElevatedWorker;
+
+        Assert.True(general.PermissionsReady);
+        keyboard.IsRequired = true;
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("当前输入工具需要管理员权限", general.PermissionsSummary);
+
+        keyboard.IsRequired = false;
+        configured = false;
+        environment.EtwStatus = EtwCaptureStatus.Idle;
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("ETW", general.PermissionsSummary);
+        Assert.Contains("BthPort", general.PermissionsSummary);
+
+        configured = true;
+        environment.EtwStatus = EtwCaptureStatus.RunningElevatedWorker;
+        Assert.False(general.PermissionsReady);
+        Assert.Contains("BthPort 设置待生效", general.PermissionsSummary);
+        environment.ReportDecodedEtwButton(1);
+        Assert.True(general.PermissionsReady);
+    }
+
+    [Fact]
+    public void StandardButtonReportsResolveTruncationForThatConnectionOnly()
+    {
+        var environment = new EnvironmentViewModel(() => false, () => true, () => 0);
+        environment.ReportTruncatedEtwButton(1);
+        environment.ReportTruncatedEtwButton(2);
+
+        environment.ReportDecodedStandardButton(1);
+        Assert.True(environment.BthPortRestartPending);
+        environment.ReportDecodedEtwButton(2);
+        Assert.False(environment.BthPortRestartPending);
+        Assert.True(environment.ShowRestartBluetooth);
+        Assert.Contains("补充捕获不完整", environment.BthPortRegistryStatus);
+
+        environment.ReportTruncatedEtwButton(1);
+        Assert.False(environment.BthPortRestartPending);
+
+        environment.ForgetButtonCapture(1);
+        Assert.False(environment.ShowRestartBluetooth);
+        environment.ReportTruncatedEtwButton(1);
+        Assert.True(environment.BthPortRestartPending);
+    }
+
+    [Fact]
+    public async Task BthPortRestartIsOnlyOfferedWhileSettingsNeedRepair()
+    {
+        bool configured = true;
+        bool isAdmin = false;
+        bool restartSucceeds = false;
+        int revision = 0;
+        int restartCalls = 0;
+        var environment = new EnvironmentViewModel(() => isAdmin, () => configured, () => revision)
+        {
+            RestartBluetoothAdapter = () =>
+            {
+                restartCalls++;
+                return Task.FromResult((restartSucceeds, "mock restart"));
+            }
+        };
+
+        Assert.Equal("已配置，尚未验证", environment.BthPortRegistryStatus);
+        Assert.False(environment.ShowRestartBluetooth);
+        Assert.False(environment.RestartBluetoothCommand.CanExecute(null));
+        environment.ReportDecodedEtwButton(1);
+        Assert.Equal("已生效", environment.BthPortRegistryStatus);
+
+        environment.ReportTruncatedEtwButton(1);
+        environment.ReportDecodedEtwButton(2);
+        Assert.True(environment.ShowRestartBluetooth);
+        await environment.RestartBluetoothCommand.ExecuteAsync(null);
+        Assert.True(environment.ShowRestartBluetooth);
+
+        restartSucceeds = true;
+        await environment.RestartBluetoothCommand.ExecuteAsync(null);
+        Assert.Equal(2, restartCalls);
+        Assert.Equal("已配置，尚未验证", environment.BthPortRegistryStatus);
+        Assert.False(environment.ShowRestartBluetooth);
+
+        configured = false;
+        environment.RefreshStatus();
+        Assert.True(environment.BthPortRestartNeedsElevation);
+        Assert.False(environment.ShowRestartBluetooth);
+        isAdmin = true;
+        environment.RefreshStatus();
+        Assert.True(environment.ShowRestartBluetooth);
+
+        configured = true;
+        revision++;
+        environment.RefreshStatus();
+        Assert.True(environment.ShowRestartBluetooth);
+        environment.ReportDecodedEtwButton(1);
+        Assert.Equal("已生效", environment.BthPortRegistryStatus);
+        Assert.False(environment.ShowRestartBluetooth);
+    }
+
+    [Fact]
     public void EnvironmentViewModel_DriverStatusBadgeText_TranslatesAccurately()
     {
         var vm = new EnvironmentViewModel();
@@ -938,7 +1047,7 @@ public class ConvertersAndViewModelTests
 
         Assert.Equal(triggerMode, wizard.TriggerMode);
         Assert.Collection(wizard.InputToolSetupInstructions.Split('\n'),
-            line => Assert.StartsWith("1. 触发模式", line),
+            line => Assert.StartsWith("1. 快捷键激活方式", line),
             line => Assert.StartsWith("2. 热键", line),
             line => { Assert.StartsWith("3. 全局唤起", line); Assert.Contains(globalHint, line); },
             line => { Assert.StartsWith("4. 麦克风", line); Assert.Contains("CABLE Output", line); });

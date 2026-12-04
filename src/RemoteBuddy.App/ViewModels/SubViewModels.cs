@@ -524,7 +524,8 @@ public partial class IntegrationsViewModel : ObservableObject
 
     public string CurrentShortcutDisplay => string.IsNullOrWhiteSpace(_config.Current.InputTool.Shortcut) ? "未配置" : _config.Current.InputTool.Shortcut;
 
-    public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk ? "按住说话" : "单击切换";
+    public string CurrentTriggerModeDisplay => _config.Current.InputTool.TriggerMode == VoiceTriggerMode.HoldToTalk
+        ? OnboardingViewModel.HoldShortcutLabel : OnboardingViewModel.TapShortcutLabel;
 
     private readonly Action<WizardMode>? _openWizard;
 
@@ -625,13 +626,13 @@ public partial class EnvironmentViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBgColor))]
     [NotifyPropertyChangedFor(nameof(EtwStatusBadgeBorderColor))]
     [NotifyPropertyChangedFor(nameof(EtwStatusDescription))]
-    [NotifyPropertyChangedFor(nameof(CanRetryEtwCapture))]
+    [NotifyPropertyChangedFor(nameof(IsEtwReady))]
     private EtwCaptureStatus _etwStatus = EtwCaptureStatus.Idle;
 
     public string EtwStatusBadgeText => EtwStatus switch
     {
-        EtwCaptureStatus.RunningInProcess => "运行中 (内置特权)",
-        EtwCaptureStatus.RunningElevatedWorker => "运行中 (提权进程)",
+        EtwCaptureStatus.RunningInProcess => "就绪 · 主进程",
+        EtwCaptureStatus.RunningElevatedWorker => "就绪 · 提权进程",
         EtwCaptureStatus.Starting => "正在启动",
         EtwCaptureStatus.ElevationDeclined => "已拒绝提权",
         EtwCaptureStatus.Disconnected => "已意外断开",
@@ -668,33 +669,24 @@ public partial class EnvironmentViewModel : ObservableObject
 
     public string EtwStatusDescription => EtwStatus switch
     {
-        EtwCaptureStatus.RunningInProcess => "当前进程已具有管理员权限，Chromecast / T1 按键补充 ETW 捕获服务正在内置运行。",
-        EtwCaptureStatus.RunningElevatedWorker => "已通过提权工作进程运行 Chromecast / T1 按键补充 ETW 捕获服务。",
+        EtwCaptureStatus.RunningInProcess => "ETW 正在主进程中捕获遥控器按键。",
+        EtwCaptureStatus.RunningElevatedWorker => "ETW 正在独立的提权进程中捕获遥控器按键。",
         EtwCaptureStatus.Starting => "正在启动 ETW 提权捕获工作进程，如弹出 UAC 权限确认请点击“是”。",
-        EtwCaptureStatus.ElevationDeclined => "您取消或拒绝了 UAC 提权请求，Chromecast (G9N9N/GY3LE) 与 T1 部分专用按键可能无法被捕获。",
-        EtwCaptureStatus.Disconnected => "ETW 提权工作进程意外断开，请点击下方按钮重新启动捕获服务。",
-        EtwCaptureStatus.Failed => "ETW 捕获服务启动失败，请重试启动或尝试以管理员身份重启本程序。",
-        _ => "尚未连接需要 ETW 补充捕获的遥控器，或服务当前处于待机状态。"
+        EtwCaptureStatus.ElevationDeclined => "Windows 授权已取消或被拒绝。可以在上方以管理员身份重启，否则部分按键可能无法使用。",
+        EtwCaptureStatus.Disconnected => "按键补充捕获已断开。点击「刷新状态」重试。",
+        EtwCaptureStatus.Failed => "按键补充捕获未就绪。点击「刷新状态」重试。",
+        _ => "ETW 按键捕获尚未启动。"
     };
 
-    public bool CanRetryEtwCapture => EtwStatus is EtwCaptureStatus.ElevationDeclined or EtwCaptureStatus.Disconnected or EtwCaptureStatus.Failed;
-
-    internal Action? RetryEtwCaptureAction { get; set; }
-
+    public bool IsEtwReady => EtwStatus is EtwCaptureStatus.RunningInProcess or EtwCaptureStatus.RunningElevatedWorker;
     public void UpdateEtwStatus(EtwCaptureStatus status)
     {
         EtwStatus = status;
     }
 
-    [RelayCommand]
-    public void RetryEtwCapture()
-    {
-        RetryEtwCaptureAction?.Invoke();
-    }
+    public bool IsAdministrator => _isAdministrator();
 
-    public bool IsAdministrator => BluetoothAdapterHelper.IsAdministrator();
-
-    public string AdminStatusBadgeText => IsAdministrator ? "已就绪" : "未获取 (建议提权)";
+    public string AdminStatusBadgeText => IsAdministrator ? "管理员" : "普通用户";
 
     public string AdminStatusBadgeColor => IsAdministrator ? "#44FF88" : "#FFB347";
 
@@ -703,20 +695,174 @@ public partial class EnvironmentViewModel : ObservableObject
     public string AdminStatusBadgeBorderColor => IsAdministrator ? "#2D6A42" : "#8A5A1A";
 
     public string AdminStatusDescription => IsAdministrator
-        ? "程序当前已获得 Windows 管理员权限，内核 ETW 驱动参数与底层硬件事件实时捕获均处于最佳状态。"
-        : "当前以普通用户权限运行。我们建议以管理员身份运行本程序；请在下次启动时右键选择“以管理员身份运行”，或点击下方按钮立即以管理员权限重启。";
+        ? "Remote Buddy 当前以管理员身份运行。各项功能的状态见下方。"
+        : "Remote Buddy 当前以普通用户身份运行。以下操作在需要时使用管理员权限。";
+
+    private readonly Func<bool> _isAdministrator;
+    private readonly Func<bool> _readBthPortRegistry;
+    private readonly Func<int> _readBthPortRevision;
+    private readonly HashSet<ulong> _remotesWithTruncatedEtwReports = [];
+    private readonly HashSet<ulong> _remotesWithStandardButtonCapture = [];
+    private int _seenBthPortRevision;
+    private bool _hasReadBthPortRegistry;
+    private bool _pendingBthPortChanges;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    [NotifyPropertyChangedFor(nameof(BthPortRestartNeedsElevation))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
+    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
+    private bool _isBthPortRegistryConfigured;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
+    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
+    private bool _bthPortRestartPending;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    [NotifyPropertyChangedFor(nameof(ShowRestartBluetooth))]
+    [NotifyCanExecuteChangedFor(nameof(RestartBluetoothCommand))]
+    private bool _hasIncompleteSupplementaryCapture;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BthPortRegistryStatus))]
+    private bool _isBthPortCaptureVerified;
+
+    [ObservableProperty]
+    private string _bluetoothRestartStatus = string.Empty;
+
+    public string BthPortRegistryStatus => !IsBthPortRegistryConfigured ? "未配置" :
+        BthPortRestartPending ? "待生效" :
+        HasIncompleteSupplementaryCapture ? "已配置，补充捕获不完整" :
+        IsBthPortCaptureVerified ? "已生效" : "已配置，尚未验证";
+    public bool BthPortRestartNeedsElevation => !IsBthPortRegistryConfigured && !IsAdministrator;
+    public bool ShowRestartBluetooth => !IsBthPortRegistryConfigured
+        ? IsAdministrator : BthPortRestartPending || HasIncompleteSupplementaryCapture;
+
+    internal Func<Task<(bool Success, string Message)>> RestartBluetoothAdapter { get; init; } =
+        BluetoothAdapterHelper.RestartBluetoothAdapterAsync;
+
+    private void RefreshBthPortRegistryStatus()
+    {
+        bool configured = _readBthPortRegistry();
+        int revision = _readBthPortRevision();
+
+        // The elevated capture process can write the settings without changing this process's revision.
+        if (configured && (revision != _seenBthPortRevision || (_hasReadBthPortRegistry && !IsBthPortRegistryConfigured)))
+        {
+            _pendingBthPortChanges = true;
+            IsBthPortCaptureVerified = false;
+        }
+        else if (!configured)
+        {
+            _pendingBthPortChanges = false;
+            IsBthPortCaptureVerified = false;
+        }
+
+        _seenBthPortRevision = revision;
+        _hasReadBthPortRegistry = true;
+        IsBthPortRegistryConfigured = configured;
+        UpdateBthPortRestartPending();
+    }
+
+    internal void ReportTruncatedEtwButton(ulong address)
+    {
+        if (_remotesWithTruncatedEtwReports.Add(address))
+        {
+            IsBthPortCaptureVerified = false;
+            UpdateBthPortRestartPending();
+        }
+    }
+
+    internal void ReportDecodedStandardButton(ulong address)
+    {
+        if (_remotesWithStandardButtonCapture.Add(address) && _remotesWithTruncatedEtwReports.Contains(address))
+            UpdateBthPortRestartPending();
+    }
+
+    internal void ForgetButtonCapture(ulong address)
+    {
+        _remotesWithStandardButtonCapture.Remove(address);
+        if (_remotesWithTruncatedEtwReports.Remove(address)) UpdateBthPortRestartPending();
+    }
+
+    internal void ReportDecodedEtwButton(ulong address)
+    {
+        _remotesWithTruncatedEtwReports.Remove(address);
+        _pendingBthPortChanges = false;
+        IsBthPortCaptureVerified = IsBthPortRegistryConfigured && _remotesWithTruncatedEtwReports.Count == 0;
+        UpdateBthPortRestartPending();
+    }
+
+    private void UpdateBthPortRestartPending()
+    {
+        HasIncompleteSupplementaryCapture = _remotesWithTruncatedEtwReports.Count > 0;
+        BthPortRestartPending = _pendingBthPortChanges ||
+            _remotesWithTruncatedEtwReports.Any(address => !_remotesWithStandardButtonCapture.Contains(address));
+    }
+
+    partial void OnEtwStatusChanged(EtwCaptureStatus value) => RefreshBthPortRegistryStatus();
+
+    internal async Task<(bool Success, string Message)> RestartBthPortAsync()
+    {
+        var result = await RestartBluetoothAdapter();
+        RefreshBthPortRegistryStatus();
+        if (result.Success)
+        {
+            _pendingBthPortChanges = false;
+            _remotesWithTruncatedEtwReports.Clear();
+            IsBthPortCaptureVerified = false;
+            UpdateBthPortRestartPending();
+        }
+        return result;
+    }
+
+    [RelayCommand(CanExecute = nameof(ShowRestartBluetooth))]
+    private async Task RestartBluetoothAsync()
+    {
+        BluetoothRestartStatus = "正在重启蓝牙适配器…";
+        try
+        {
+            var result = await RestartBthPortAsync();
+            BluetoothRestartStatus = result.Message;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Bluetooth adapter restart failed", ex, nameof(EnvironmentViewModel));
+            BluetoothRestartStatus = "重启蓝牙适配器失败。";
+            RefreshBthPortRegistryStatus();
+        }
+    }
 
     [ObservableProperty]
     private string _statusDescription = string.Empty;
 
     public EnvironmentViewModel()
+        : this(BluetoothAdapterHelper.IsAdministrator, BthPortRegistryHelper.IsConfigured, () => BthPortRegistryHelper.ConfigurationRevision)
     {
+    }
+
+    internal EnvironmentViewModel(Func<bool> isAdministrator, Func<bool> readBthPortRegistry, Func<int> readBthPortRevision)
+    {
+        _isAdministrator = isAdministrator;
+        _readBthPortRegistry = readBthPortRegistry;
+        _readBthPortRevision = readBthPortRevision;
         RefreshStatus();
     }
+
+    internal Action? RestartApplicationAsAdministrator { get; init; }
 
     [RelayCommand]
     public void RestartAsAdministrator()
     {
+        if (RestartApplicationAsAdministrator is { } restart)
+        {
+            restart();
+            return;
+        }
+
         if (BluetoothAdapterHelper.RestartAppAsAdministrator())
         {
             if (System.Windows.Application.Current?.MainWindow is Views.MainWindow mw)
@@ -727,11 +873,55 @@ public partial class EnvironmentViewModel : ObservableObject
         }
     }
 
+    private bool _isRefreshingDriverStatus;
+
+    internal Action? RetryFailedButtonCapture { get; init; }
+
     [RelayCommand]
+    private void RefreshStatusFromPage()
+    {
+        RetryFailedButtonCapture?.Invoke();
+        RefreshStatus();
+    }
+
     public void RefreshStatus()
     {
-        DriverStatus = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
-        CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        // Auditing activates every audio endpoint, which costs seconds on some machines.
+        // Render the last known state now and refresh it off the UI thread.
+        if (VirtualAudioAuditor.TryGetCachedStatus(out DriverReadinessStatus cachedStatus, out CableOutputReadiness cachedOutput))
+        {
+            DriverStatus = cachedStatus;
+            CableOutputStatus = cachedOutput;
+        }
+
+        ApplyDriverStatus();
+        RefreshBthPortRegistryStatus();
+        if (_isRefreshingDriverStatus) return;
+        _isRefreshingDriverStatus = true;
+
+        _ = Task.Run(() =>
+        {
+            VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
+            VirtualAudioAuditor.TryGetCachedStatus(out var status, out var outputStatus);
+            RunOnUiThread(() =>
+            {
+                _isRefreshingDriverStatus = false;
+                DriverStatus = status;
+                CableOutputStatus = outputStatus;
+                ApplyDriverStatus();
+            });
+        });
+    }
+
+    private static void RunOnUiThread(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess()) action();
+        else dispatcher.BeginInvoke(action);
+    }
+
+    private void ApplyDriverStatus()
+    {
         StatusDescription = DriverStatus switch
         {
             DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled =>
@@ -750,6 +940,9 @@ public partial class EnvironmentViewModel : ObservableObject
         OnPropertyChanged(nameof(AdminStatusBadgeBgColor));
         OnPropertyChanged(nameof(AdminStatusBadgeBorderColor));
         OnPropertyChanged(nameof(AdminStatusDescription));
+        OnPropertyChanged(nameof(BthPortRestartNeedsElevation));
+        OnPropertyChanged(nameof(ShowRestartBluetooth));
+        RestartBluetoothCommand.NotifyCanExecuteChanged();
     }
 }
 
@@ -987,7 +1180,7 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(PermissionsBorderBrush))]
     [NotifyPropertyChangedFor(nameof(PermissionsIcon))]
     [NotifyPropertyChangedFor(nameof(PermissionsSummary))]
-    private DriverReadinessStatus _driverStatus = VirtualAudioAuditor.GetCachedStatus();
+    private DriverReadinessStatus _driverStatus = VirtualAudioAuditor.TryGetCachedStatus(out DriverReadinessStatus cachedDriverStatus, out _) ? cachedDriverStatus : DriverReadinessStatus.NotInstalled;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PermissionsReady))]
@@ -999,9 +1192,52 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(PermissionsSummary))]
     private CableOutputReadiness _cableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
 
-    public bool PermissionsReady => DriverStatus == DriverReadinessStatus.Ready &&
+    private EnvironmentViewModel? _permissionDetails;
+
+    internal void ObservePermissionDetails(EnvironmentViewModel details)
+    {
+        _permissionDetails = details;
+        DriverStatus = details.DriverStatus;
+        CableOutputStatus = details.CableOutputStatus;
+        details.PropertyChanged += OnPermissionDetailsChanged;
+        if (details.UsbKeyboardDriver is { } keyboard)
+            keyboard.PropertyChanged += OnPermissionDetailsChanged;
+        NotifyPermissionsSummaryChanged();
+    }
+
+    private void OnPermissionDetailsChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (sender is EnvironmentViewModel details)
+        {
+            if (args.PropertyName == nameof(EnvironmentViewModel.DriverStatus)) DriverStatus = details.DriverStatus;
+            if (args.PropertyName == nameof(EnvironmentViewModel.CableOutputStatus)) CableOutputStatus = details.CableOutputStatus;
+        }
+
+        if (args.PropertyName is nameof(EnvironmentViewModel.IsEtwReady) or nameof(EnvironmentViewModel.IsBthPortRegistryConfigured)
+            or nameof(EnvironmentViewModel.BthPortRestartPending) or nameof(UsbKeyboardDriverViewModel.IsRequired)
+            or nameof(UsbKeyboardDriverViewModel.NeedsElevation))
+            NotifyPermissionsSummaryChanged();
+    }
+
+    private void NotifyPermissionsSummaryChanged()
+    {
+        OnPropertyChanged(nameof(PermissionsReady));
+        OnPropertyChanged(nameof(PermissionsStatusText));
+        OnPropertyChanged(nameof(PermissionsStatusBrush));
+        OnPropertyChanged(nameof(PermissionsBadgeBackground));
+        OnPropertyChanged(nameof(PermissionsBorderBrush));
+        OnPropertyChanged(nameof(PermissionsIcon));
+        OnPropertyChanged(nameof(PermissionsSummary));
+    }
+
+    private bool AudioPermissionsReady => DriverStatus == DriverReadinessStatus.Ready &&
         CableOutputStatus is CableOutputReadiness.Active or CableOutputReadiness.Unknown;
-    public string PermissionsStatusText => DriverStatus switch
+    private bool KeyboardNeedsAttention => _permissionDetails?.UsbKeyboardDriver?.NeedsElevation == true;
+    private bool EtwNeedsAttention => _permissionDetails is { IsEtwReady: false };
+    private bool RegistryNeedsAttention => _permissionDetails is { IsBthPortRegistryConfigured: false } or { BthPortRestartPending: true };
+
+    public bool PermissionsReady => AudioPermissionsReady && !KeyboardNeedsAttention && !EtwNeedsAttention && !RegistryNeedsAttention;
+    public string PermissionsStatusText => PermissionsReady ? "已就绪" : AudioPermissionsReady ? "待处理" : DriverStatus switch
     {
         DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled => "录音端已禁用",
         DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Missing => "录音端缺失",
@@ -1014,7 +1250,23 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
     public string PermissionsBadgeBackground => PermissionsReady ? "#1C3827" : "#332200";
     public string PermissionsBorderBrush => PermissionsReady ? "#2D6A42" : "#664400";
     public string PermissionsIcon => PermissionsReady ? "✓" : "⚠";
-    public string PermissionsSummary => DriverStatus switch
+    public string PermissionsSummary
+    {
+        get
+        {
+            if (PermissionsReady) return "按键捕获及当前输入工具所需的权限与驱动均已就绪。";
+            if (!AudioPermissionsReady) return AudioPermissionsSummary;
+
+            List<string> pending = [];
+            if (KeyboardNeedsAttention)
+                pending.Add("当前输入工具需要管理员权限");
+            if (EtwNeedsAttention) pending.Add("ETW 捕获未就绪");
+            if (RegistryNeedsAttention) pending.Add(_permissionDetails?.IsBthPortRegistryConfigured == true ? "BthPort 设置待生效" : "BthPort 注册表未配置");
+            return string.Join("、", pending) + "。";
+        }
+    }
+
+    private string AudioPermissionsSummary => DriverStatus switch
     {
         DriverReadinessStatus.Ready when CableOutputStatus == CableOutputReadiness.Disabled =>
             "CABLE Input 已就绪，但录音端 CABLE Output 已被禁用，请在 Windows 声音设置中启用",
@@ -1121,8 +1373,39 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
         SyncFromConfig();
         OnPropertyChanged(nameof(VoiceAutoStopMinutes));
 
-        DriverStatus = VirtualAudioAuditor.GetCachedStatus();
-        CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        if (_permissionDetails is { } details) details.RefreshStatus();
+        else RefreshAudioStatus();
+
+        NotifyPermissionsSummaryChanged();
+
+        OnPropertyChanged(nameof(RemoteReady));
+        OnPropertyChanged(nameof(RemoteStatusText));
+        OnPropertyChanged(nameof(RemoteStatusBrush));
+        OnPropertyChanged(nameof(RemoteBadgeBackground));
+        OnPropertyChanged(nameof(RemoteBorderBrush));
+        OnPropertyChanged(nameof(RemoteIcon));
+        OnPropertyChanged(nameof(RemoteSummary));
+
+        OnPropertyChanged(nameof(IntegrationReady));
+        OnPropertyChanged(nameof(IntegrationStatusText));
+        OnPropertyChanged(nameof(IntegrationStatusBrush));
+        OnPropertyChanged(nameof(IntegrationBadgeBackground));
+        OnPropertyChanged(nameof(IntegrationBorderBrush));
+        OnPropertyChanged(nameof(IntegrationIcon));
+        OnPropertyChanged(nameof(IntegrationSummary));
+    }
+
+    private void RefreshAudioStatus()
+    {
+        if (VirtualAudioAuditor.TryGetCachedStatus(out DriverReadinessStatus cachedDriverStatus, out CableOutputReadiness cachedCableOutput))
+        {
+            DriverStatus = cachedDriverStatus;
+            CableOutputStatus = cachedCableOutput;
+        }
+        else
+        {
+            CableOutputStatus = VirtualAudioAuditor.GetCableOutputStatus();
+        }
         _ = Task.Run(() =>
         {
             var status = VirtualAudioAuditor.AuditCableInputDevice(forceRefresh: true);
@@ -1142,30 +1425,6 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
                 CableOutputStatus = outputStatus;
             }
         });
-
-        OnPropertyChanged(nameof(PermissionsReady));
-        OnPropertyChanged(nameof(PermissionsStatusText));
-        OnPropertyChanged(nameof(PermissionsStatusBrush));
-        OnPropertyChanged(nameof(PermissionsBadgeBackground));
-        OnPropertyChanged(nameof(PermissionsBorderBrush));
-        OnPropertyChanged(nameof(PermissionsIcon));
-        OnPropertyChanged(nameof(PermissionsSummary));
-
-        OnPropertyChanged(nameof(RemoteReady));
-        OnPropertyChanged(nameof(RemoteStatusText));
-        OnPropertyChanged(nameof(RemoteStatusBrush));
-        OnPropertyChanged(nameof(RemoteBadgeBackground));
-        OnPropertyChanged(nameof(RemoteBorderBrush));
-        OnPropertyChanged(nameof(RemoteIcon));
-        OnPropertyChanged(nameof(RemoteSummary));
-
-        OnPropertyChanged(nameof(IntegrationReady));
-        OnPropertyChanged(nameof(IntegrationStatusText));
-        OnPropertyChanged(nameof(IntegrationStatusBrush));
-        OnPropertyChanged(nameof(IntegrationBadgeBackground));
-        OnPropertyChanged(nameof(IntegrationBorderBrush));
-        OnPropertyChanged(nameof(IntegrationIcon));
-        OnPropertyChanged(nameof(IntegrationSummary));
     }
 
     internal void SyncFromConfig()
@@ -1182,6 +1441,13 @@ public partial class GeneralViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        if (_permissionDetails is { } details)
+        {
+            details.PropertyChanged -= OnPermissionDetailsChanged;
+            if (details.UsbKeyboardDriver is { } keyboard)
+                keyboard.PropertyChanged -= OnPermissionDetailsChanged;
+        }
+
         _bt.ConnectionStatusChanged -= _connectionChangedHandler;
     }
 

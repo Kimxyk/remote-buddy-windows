@@ -1,0 +1,39 @@
+name: "Bug 报告 / Bug Report"
+description: "提交功能异常、遥控器连接问题、语音输入无法触发或程序故障"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里是 **Windows 版**的 Bug 报告表单。反馈 macOS 版问题，请前往 [macOS 版 Bug 报告](https://github.com/zfdang/remote-buddy/issues/new?template=bug_report.yml)。
+
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本与系统环境 (App Version & System)
+      description: 从 Remote Buddy 的「关于」复制完整版本号，格式为 `vYY-MM-DD.NNN`，包括开头的 `v` 和末尾的构建序号，并在同一行填写系统版本与架构。
+      placeholder: "v26-12-04.331 / Windows 11 24H2 (x64)"
+    validations:
+      required: true
+      min_length: 13
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 (Problem Description)
+      description: 请在这里说明实际发生了什么、如何复现、出现频率，以及你原本期望的结果。涉及遥控器或语音输入时，请注明遥控器型号、按键和所用的输入工具。
+      placeholder: "例如：连接 T1 后，第一次能启动语音，第二次会打开系统搜索。每次都能复现，预期仍在原输入框转写。"
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostic-info
+    attributes:
+      label: 调试日志 (Diagnostic Logs)
+      description: |
+        请先复现问题，再到 Remote Buddy 的**「关于」→「诊断与日志」**点击**「复制诊断信息」**，把带日志的诊断内容粘贴到这里。
+        也可以通过**「打开日志文件夹」**找到日志文件，附上故障前后的记录并注明大致时间。应用打不开时，可以附上已有的运行日志或系统崩溃报告。相关截图也可附在这里。
+      placeholder: "粘贴诊断日志，或拖入日志文件。"
+    validations:
+      required: true

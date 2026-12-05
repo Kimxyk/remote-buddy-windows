@@ -44,7 +44,7 @@ public class OnboardingConnectionTests
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
             Assert.Equal(TargetInputTool.Chatterfly, wizard.SelectedTool);
             Assert.Equal("Ctrl+Shift+B", wizard.ShortcutText);
-            Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
         }
         finally
         {
@@ -64,6 +64,8 @@ public class OnboardingConnectionTests
         {
             UsbKeyboardDriver = driver
         };
+        // MainViewModel syncs the requirement once when the wizard opens, then on every tool change.
+        driver.IsRequired = wizard.UsesUsbKeyboard;
         wizard.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(OnboardingViewModel.SelectedTool)) driver.IsRequired = wizard.UsesUsbKeyboard;
@@ -77,6 +79,21 @@ public class OnboardingConnectionTests
         wizard.ApplyPreset("WeChatInput");
         wizard.NextStep();
         Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
+    }
+
+    [Fact]
+    public void FreshConfigAndWizardDefaultToDoubaoHoldRightAlt()
+    {
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-default-tool-{Guid.NewGuid():N}.json"));
+        using var manager = new WinRtBluetoothManager();
+        using var wizard = new OnboardingViewModel(config, manager);
+
+        Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
+        Assert.Equal(VoiceTriggerMode.HoldToTalk, config.Current.InputTool.TriggerMode);
+        Assert.Equal("RAlt", config.Current.InputTool.Shortcut);
+        Assert.Equal(TargetInputTool.DoubaoInput, wizard.SelectedTool);
+        Assert.Equal("RAlt", wizard.ShortcutText);
+        Assert.True(wizard.UsesUsbKeyboard);
     }
 
     [Fact]
@@ -125,7 +142,7 @@ public class OnboardingConnectionTests
 
             Assert.False(vm.IsCompleted);
             Assert.Equal(0, closed);
-            Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
             Assert.Equal(TargetInputTool.Typeless, vm.SelectedTool);
             Assert.Contains("无法保存", vm.ValidationError);
 
@@ -160,7 +177,7 @@ public class OnboardingConnectionTests
         vm.NextStep();
 
         Assert.Equal(6, vm.CurrentStep);
-        Assert.Equal("Ctrl+F5", config.Current.InputTool.Shortcut);
+        Assert.Equal(InputToolConfig.DefaultDoubaoShortcut, config.Current.InputTool.Shortcut);
         Assert.Contains("快捷键", vm.ValidationError);
         vm.ApplyPreset("WeChatInput");
         Assert.Equal("Ctrl+F5", vm.ShortcutText);

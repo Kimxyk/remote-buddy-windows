@@ -409,6 +409,9 @@ public class MappingDeviceTests
         try
         {
             var config = new ConfigService(path);
+            // The temporary-shortcut checks below compare against a saved Ctrl+F5 voice shortcut.
+            config.Current.InputTool.Tool = TargetInputTool.WeChatInput;
+            config.Current.InputTool.Shortcut = InputToolConfig.DefaultWeChatShortcut;
             var dev = new RemoteDevice
             {
                 Id = "mi",

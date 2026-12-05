@@ -404,9 +404,11 @@ public enum VoiceTriggerMode
 public class InputToolConfig
 {
     public const string DefaultWeChatShortcut = "Ctrl+F5";
-    public TargetInputTool Tool { get; set; } = TargetInputTool.WeChatInput;
+    public const string DefaultDoubaoShortcut = "RAlt";
+    // Doubao (hold right Alt, 持续模式) is the default tool for new configurations and the wizard.
+    public TargetInputTool Tool { get; set; } = TargetInputTool.DoubaoInput;
     public VoiceTriggerMode TriggerMode { get; set; } = VoiceTriggerMode.HoldToTalk;
-    public string Shortcut { get; set; } = DefaultWeChatShortcut;
+    public string Shortcut { get; set; } = DefaultDoubaoShortcut;
     public string PreferredAudioInputDevice { get; set; } = "CABLE Output";
 
     [JsonIgnore]

@@ -169,6 +169,13 @@ public class MainViewModelTests
         public void Dispose() { }
     }
 
+    // Doubao (USB/IP) is the default tool; tests of the SendInput voice path select WeChat explicitly.
+    private static void UseSendInputTool(ConfigService config)
+    {
+        config.Current.InputTool.Tool = TargetInputTool.WeChatInput;
+        config.Current.InputTool.Shortcut = InputToolConfig.DefaultWeChatShortcut;
+    }
+
     [Theory]
     [InlineData((int)AppFocusResult.ExistingInput)]
     [InlineData((int)AppFocusResult.ComposerFocused)]
@@ -176,6 +183,7 @@ public class MainViewModelTests
     public async Task AppIntegration_WaitsForFocusResultBeforeSendingVoiceShortcut(int result)
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-focus-{Guid.NewGuid():N}.json"));
+        UseSendInputTool(config);
         config.Current.AppIntegrations["chatgpt"] = true;
         var bluetooth = new TestBluetoothManager();
         var focus = new FakeAppComposerFocus();
@@ -3110,6 +3118,7 @@ public class MainViewModelTests
     public void VoiceSession_WhenSendInputFails_StopsOnlyThatSession()
     {
         var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-voice-failure-{Guid.NewGuid():N}.json"));
+        UseSendInputTool(config);
         var bluetooth = new TestBluetoothManager();
         int releases = 0;
         using var vm = new MainViewModel(config, bluetooth)
@@ -3178,6 +3187,7 @@ public class MainViewModelTests
             var config = new ConfigService(path);
             config.Update(cfg =>
             {
+                cfg.InputTool.Tool = TargetInputTool.WeChatInput;
                 cfg.InputTool.Shortcut = "Ctrl+F9";
                 cfg.Devices.Add(new RemoteDevice
                 {

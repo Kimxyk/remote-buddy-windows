@@ -940,7 +940,7 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
             ShortcutText = tool switch
             {
                 TargetInputTool.WeChatInput => InputToolConfig.DefaultWeChatShortcut,
-                TargetInputTool.DoubaoInput => "RAlt",
+                TargetInputTool.DoubaoInput => InputToolConfig.DefaultDoubaoShortcut,
                 TargetInputTool.Chatterfly => "Ctrl+Shift+V",
                 TargetInputTool.Typeless => "Ctrl+Alt+V",
                 TargetInputTool.WisprFlow => "Ctrl+Win",

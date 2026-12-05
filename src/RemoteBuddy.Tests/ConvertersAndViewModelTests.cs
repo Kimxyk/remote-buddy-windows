@@ -1104,7 +1104,7 @@ public class ConvertersAndViewModelTests
 
             Assert.Equal(WizardStep.TranscriptionVerify, wizard.CurrentWizardStep);
             Assert.Equal(tool, wizard.ActiveVerificationInputTool?.Tool);
-            Assert.Equal(TargetInputTool.WeChatInput, config.Current.InputTool.Tool);
+            Assert.Equal(TargetInputTool.DoubaoInput, config.Current.InputTool.Tool);
             bluetooth.RaiseVoiceSessionStarted();
             wizard.RecordVoiceShortcutDispatch(true);
             bluetooth.RaiseAudioLevel(0.5f);

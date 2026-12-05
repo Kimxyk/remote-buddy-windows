@@ -123,6 +123,40 @@ public class OnboardingConnectionTests
         }
     }
 
+    [Theory]
+    [InlineData(1, "Ctrl+Shift+V", TargetInputTool.DoubaoInput, "RAlt")]            // Welcome: tool step not reached
+    [InlineData(5, "Ctrl+Shift+V", TargetInputTool.DoubaoInput, "RAlt")]            // AudioTest: tool step not reached
+    [InlineData(6, "Ctrl+Shift+V", TargetInputTool.Chatterfly, "Ctrl+Shift+V")]     // ImeConfig
+    [InlineData(7, "Ctrl+Shift+V", TargetInputTool.Chatterfly, "Ctrl+Shift+V")]     // TranscriptionVerify
+    [InlineData(7, "Ctrl+Unknown", TargetInputTool.DoubaoInput, "RAlt")]            // invalid shortcut is not saved
+    public void SkipSetupKeepsTheChosenInputToolOnceTheToolStepWasReached(
+        int step, string shortcut, TargetInputTool expectedTool, string expectedShortcut)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"rb-skip-tool-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(path);
+            using var manager = new WinRtBluetoothManager();
+            using var vm = new OnboardingViewModel(config, manager);
+            vm.ApplyPreset("Chatterfly");
+            vm.ShortcutText = shortcut;
+            vm.CurrentStep = step;
+
+            vm.SkipSetup();
+
+            var saved = new ConfigService(path).Current;
+            Assert.True(saved.HasSkippedOnboarding);
+            Assert.False(saved.HasCompletedOnboarding);
+            Assert.Equal(expectedTool, saved.InputTool.Tool);
+            Assert.Equal(expectedShortcut, saved.InputTool.Shortcut);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
+        }
+    }
+
     [Fact]
     public void IntegrationCompletion_WriteFailureKeepsDraftOpenAndCanRetry()
     {

@@ -1107,12 +1107,20 @@ public partial class OnboardingViewModel : ObservableObject, IDisposable
         if (!CanSkipSetup) return;
         if (CurrentWizardStep is WizardStep.AudioTest or WizardStep.TranscriptionVerify)
             _ = _bt.StopVoiceSessionAsync();
-        if (!_config.TrySaveOnboarding(null, null, completed: false, out _))
+        // Once the user has seen the input-tool step, keep the tool they picked even when they
+        // skip the transcription check. Skipping is never blocked by elevation or validation.
+        InputToolConfig? tool = CurrentWizardStep >= WizardStep.ImeConfig &&
+            NativeInputSender.TryParseShortcut(ShortcutText, out _, out _)
+                ? new InputToolConfig { Tool = SelectedTool, TriggerMode = TriggerMode, Shortcut = ShortcutText }
+                : null;
+        if (!_config.TrySaveOnboarding(tool, null, completed: false, out _))
         {
             ValidationError = "无法保存设置，请检查配置目录后重试。";
             return;
         }
-        AppLogger.Info($"First-time setup skipped at {CurrentWizardStep}", "OnboardingViewModel");
+        AppLogger.Info($"First-time setup skipped at {CurrentWizardStep}; inputToolKept={tool != null}" +
+            (tool != null ? $", tool={tool.Tool}, trigger={tool.TriggerMode}, shortcut='{tool.Shortcut}'" : string.Empty),
+            "OnboardingViewModel");
         RequestClose?.Invoke();
     }
 

@@ -339,7 +339,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(EtwIndicatorColor))]
     private EtwCaptureStatus _etwCaptureStatus = EtwCaptureStatus.Idle;
 
-    private enum WarningKind { None, Audio, Etw, UsbKeyboard, TruncatedInput, EtwSilent }
+    private enum WarningKind { None, Audio, Etw, UsbKeyboard, TruncatedInput, EtwSilent, RemoteNotPaired }
     private WarningKind _activeWarningKind;
     private bool _isRestartingBluetoothAdapter;
 
@@ -638,6 +638,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 else
                     _ = RestartBluetoothAdapterFromBannerAsync();
                 break;
+            case WarningKind.RemoteNotPaired:
+                WindowsApplicationLauncher.OpenUrl("ms-settings:bluetooth");
+                break;
         }
     }
 
@@ -862,9 +865,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             info = HidDeviceReader.QueryDeviceInfo(verifiedArrivalPath);
         if (info == null)
         {
-            AppLogger.Debug($"HID input collection unavailable: addr=0x{address:X12}, model={device.ModelType}", "MainViewModel");
+            AppLogger.Info($"HID input collection unavailable: addr=0x{address:X12}, model={device.ModelType}, arrivalPath={(verifiedArrivalPath != null ? "provided" : "none")}", "MainViewModel");
+            _ = CheckRemotePairingAsync(device, RemotePairingCheckDelay);
             return;
         }
+        ClearRemoteNotPairedWarning(address);
         AppLogger.Info($"HID input collection selected: addr=0x{address:X12}, model={device.ModelType}, vid={info.VendorId?.ToString("X4") ?? "unavailable"}, pid={info.ProductId?.ToString("X4") ?? "unavailable"}, hidVersion={info.VersionNumber?.ToString("X4") ?? "unavailable"}, usagePage=0x{info.UsagePage:X4}, usage=0x{info.Usage:X4}, reportLengths(input/output/feature)={info.InputReportByteLength}/{info.OutputReportByteLength}/{info.FeatureReportByteLength}", "MainViewModel");
         device.HidDevicePath = info.Path;
         device.HidUsagePage = info.UsagePage;
@@ -883,6 +888,72 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _hidReaders.Remove(address);
             reader.Dispose();
         }
+    }
+
+    internal const string RemoteNotPairedMessage =
+        "遥控器已连上语音服务，但没有在 Windows 中配对，普通按键无法使用（语音不受影响）。" +
+        "请先退出 Remote Buddy，再在「设置 → 蓝牙和其他设备」中重新添加遥控器，完成后重新打开 Remote Buddy。";
+    internal static readonly TimeSpan RemotePairingCheckDelay = TimeSpan.FromSeconds(3);
+    internal Func<ulong, Task<bool?>> IsRemotePairedForTest { get; set; } = BluetoothPairingProbe.IsPairedAsync;
+    internal Func<ulong, bool> HasHidCollectionForTest { get; set; } =
+        address => HidDeviceReader.FindBestDevice(address) != null;
+    private readonly HashSet<ulong> _pairingChecksInFlight = new();
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private ulong _notPairedWarningAddress;
+
+    /// <summary>
+    /// A remote reached over GATT without a Windows pairing has voice but no HID collection, so
+    /// ordinary buttons silently do nothing. A HID collection can also be briefly missing right
+    /// after connecting, so wait, re-check, and warn only when Windows says it is not paired.
+    /// </summary>
+    internal async Task CheckRemotePairingAsync(RemoteDevice device, TimeSpan delay)
+    {
+        ulong address = device.BluetoothAddress;
+        if (address == 0) return;
+        lock (_pairingChecksInFlight)
+        {
+            if (!_pairingChecksInFlight.Add(address)) return;
+        }
+        try
+        {
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, _lifetimeCts.Token).ConfigureAwait(false);
+            if (_lifetimeCts.IsCancellationRequested) return;
+            bool hasHid = HasHidCollectionForTest(address);
+            if (hasHid) return;
+            bool? paired = await IsRemotePairedForTest(address).ConfigureAwait(false);
+            AppLogger.Warn($"Remote has no HID input collection: addr=0x{address:X12}, model={device.ModelType}, paired={(paired?.ToString() ?? "unknown")}, hidPath=none", "MainViewModel");
+            if (paired != false || _lifetimeCts.IsCancellationRequested) return;
+            RunOnUi(() => ShowRemoteNotPairedWarning(address));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Remote pairing check failed for 0x{address:X12}: {ex.Message}", "MainViewModel");
+        }
+        finally
+        {
+            lock (_pairingChecksInFlight) _pairingChecksInFlight.Remove(address);
+        }
+    }
+
+    private void ShowRemoteNotPairedWarning(ulong address)
+    {
+        if (_lifetimeCts.IsCancellationRequested) return;
+        if (ActiveOnboardingVm is { } onboarding)
+            onboarding.DeviceConnectionStatus = RemoteNotPairedMessage;
+        if (_activeWarningKind is not (WarningKind.None or WarningKind.RemoteNotPaired or WarningKind.EtwSilent)) return;
+        _notPairedWarningAddress = address;
+        _activeWarningKind = WarningKind.RemoteNotPaired;
+        WarningBannerMessage = RemoteNotPairedMessage;
+        WarningBannerActionText = "打开蓝牙设置";
+    }
+
+    internal void ClearRemoteNotPairedWarning(ulong address)
+    {
+        if (_activeWarningKind != WarningKind.RemoteNotPaired || _notPairedWarningAddress != address) return;
+        AppLogger.Info($"Remote HID input collection available again: addr=0x{address:X12}", "MainViewModel");
+        _notPairedWarningAddress = 0;
+        DismissWarningBanner();
     }
 
     private void RemoveHidReader(ulong address, HidDeviceReader reader)
@@ -2842,6 +2913,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _bluetoothManager.AudioOutputFailed -= OnAudioOutputFailed;
         _rawInputReceiver.ButtonEvent -= OnRawButtonEvent;
         _rawInputReceiver.PhysicalVoiceKeyPressed -= OnRawVoiceKey;
+        try { _lifetimeCts.Cancel(); } catch { }
         foreach (var reader in _hidReaders.Values) reader.Dispose();
         _hidReaders.Clear();
         _chromecastButtonReceiver.ButtonEvent -= OnChromecastButtonEvent;

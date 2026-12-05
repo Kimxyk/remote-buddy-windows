@@ -169,6 +169,38 @@ public class MainViewModelTests
         public void Dispose() { }
     }
 
+    [Theory]
+    [InlineData(false, false, true)]   // no HID collection and Windows says unpaired -> warn
+    [InlineData(false, true, false)]   // paired; HID collection may still be arriving -> no warning
+    [InlineData(false, null, false)]   // pairing state unknown -> no warning
+    [InlineData(true, false, false)]   // HID collection exists -> buttons work, no warning
+    public async Task UnpairedRemoteWithoutHidCollectionShowsPairingWarning(bool hasHid, bool? paired, bool expectWarning)
+    {
+        const ulong address = 0x2F05DE67375B;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"rb-unpaired-{Guid.NewGuid():N}.json"));
+        var bluetooth = new TestBluetoothManager();
+        int pairingQueries = 0;
+        using var vm = new MainViewModel(config, bluetooth)
+        {
+            HasHidCollectionForTest = _ => hasHid,
+            IsRemotePairedForTest = _ => { pairingQueries++; return Task.FromResult(paired); }
+        };
+        var device = new RemoteDevice { Id = "g9", BluetoothAddress = address, ModelType = RemoteModelType.GoogleG9N9N };
+
+        await vm.CheckRemotePairingAsync(device, TimeSpan.Zero);
+
+        Assert.Equal(hasHid ? 0 : 1, pairingQueries);
+        Assert.Equal(expectWarning ? MainViewModel.RemoteNotPairedMessage : string.Empty, vm.WarningBannerMessage);
+        if (expectWarning)
+        {
+            Assert.Equal("打开蓝牙设置", vm.WarningBannerActionText);
+            vm.ClearRemoteNotPairedWarning(0x112233445566);
+            Assert.Equal(MainViewModel.RemoteNotPairedMessage, vm.WarningBannerMessage);
+            vm.ClearRemoteNotPairedWarning(address);
+            Assert.False(vm.HasWarningBanner);
+        }
+    }
+
     // Doubao (USB/IP) is the default tool; tests of the SendInput voice path select WeChat explicitly.
     private static void UseSendInputTool(ConfigService config)
     {

@@ -79,6 +79,42 @@ public sealed class WindowsApplicationLauncherTests
     }
 
     [Fact]
+    public void ElevatedDesktopExplorerFallsBackToDirectStart()
+    {
+        var directTargets = new List<string>();
+        var failures = new List<string>();
+
+        bool accepted = WindowsApplicationLauncher.TryOpenShellTarget(
+            "https://example.com/",
+            "open test URL",
+            () => true,
+            _ => throw new ElevatedDesktopShellException(),
+            directTargets.Add,
+            failures.Add);
+
+        Assert.True(accepted);
+        Assert.Equal(["https://example.com/"], directTargets);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public void ElevatedDesktopFallbackReportsDirectStartFailure()
+    {
+        var failures = new List<string>();
+
+        bool accepted = WindowsApplicationLauncher.TryOpenShellTarget(
+            "https://example.com/",
+            "open test URL",
+            () => true,
+            _ => throw new ElevatedDesktopShellException(),
+            _ => throw new InvalidOperationException("No handler."),
+            failures.Add);
+
+        Assert.False(accepted);
+        Assert.Equal("No handler.", Assert.Single(failures));
+    }
+
+    [Fact]
     public void UnknownElevationDoesNotStartTarget()
     {
         var launchedTargets = new List<string>();

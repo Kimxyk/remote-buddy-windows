@@ -359,9 +359,23 @@ internal static class WindowsApplicationLauncher
         try
         {
             if (isElevated())
-                openViaExplorer(target);
+            {
+                try
+                {
+                    openViaExplorer(target);
+                }
+                catch (ElevatedDesktopShellException)
+                {
+                    // The whole desktop session is elevated, so Explorer would launch the
+                    // target elevated anyway. Opening it directly keeps the same level.
+                    AppLogger.Info($"Desktop Explorer is elevated; opening directly to {operation}", nameof(WindowsApplicationLauncher));
+                    openDirectly(target);
+                }
+            }
             else
+            {
                 openDirectly(target);
+            }
 
             return true;
         }

@@ -8,6 +8,13 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RemoteBuddy.App.Services;
 
+/// <summary>
+/// The desktop Explorer itself runs elevated (for example the built-in Administrator account),
+/// so Explorer cannot provide an unelevated launch and a direct launch grants nothing new.
+/// </summary>
+internal sealed class ElevatedDesktopShellException()
+    : InvalidOperationException("桌面 Explorer 正在以管理员权限运行，无法代为以普通权限启动。");
+
 internal static class ExplorerShellLauncher
 {
     private const int DesktopWindowClass = 8; // SWC_DESKTOP
@@ -85,7 +92,7 @@ internal static class ExplorerShellLauncher
         using (token)
         {
             if (IsElevated(token))
-                throw new InvalidOperationException("桌面 Explorer 正在以管理员权限运行，无法代为以普通权限启动。");
+                throw new ElevatedDesktopShellException();
         }
     }
 

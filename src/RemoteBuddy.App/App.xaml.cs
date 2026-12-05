@@ -209,6 +209,11 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         _mainViewModel.ShowVoiceShortcutStartupNotice();
         _ = _mainViewModel.AboutVm.CheckForUpdateReminderAsync();
+        if (_configService.Current.LaunchAtStartup)
+        {
+            bool elevated = RemoteBuddy.Platform.Windows.Bluetooth.BluetoothAdapterHelper.IsAdministrator();
+            _ = Task.Run(() => RemoteBuddy.Platform.Windows.Services.StartupService.UpgradeRunKeyToElevatedTaskIfPossible(elevated));
+        }
         AppLogger.Info("Application startup sequence completed successfully", "App");
     }
 

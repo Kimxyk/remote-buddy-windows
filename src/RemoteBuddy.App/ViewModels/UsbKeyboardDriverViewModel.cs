@@ -24,13 +24,22 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
     private volatile bool _activatingDevice;
     private bool _disposed;
 
+    /// <summary>Replaces the real HIDMaestro loader when no loader is passed in (set by the test assembly).</summary>
+    internal static Func<IUsbKeyboardSender?>? DefaultLoadOverride { get; set; }
+
+    /// <summary>
+    /// Time Windows needs to enumerate a newly attached virtual keyboard before input methods
+    /// accept keys from it. A shortcut sent sooner can be lost.
+    /// </summary>
+    internal static TimeSpan ActivationSettleDelay { get; set; } = TimeSpan.FromMilliseconds(300);
+
     internal UsbKeyboardDriverViewModel(Func<bool> isAdministrator, Action finishVoiceSession,
         Func<IUsbKeyboardSender?>? load = null, Func<IUsbKeyboardSender, bool>? activate = null,
         Action? restartAsAdministrator = null)
     {
         _isAdministrator = isAdministrator;
         _finishVoiceSession = finishVoiceSession;
-        _load = load ?? LoadKeyboard;
+        _load = load ?? DefaultLoadOverride ?? LoadKeyboard;
         _activate = activate ?? (keyboard => ((UsbIpKeyboard)keyboard).TryActivate());
         _restartAsAdministrator = restartAsAdministrator;
     }
@@ -70,8 +79,10 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Attach the virtual keyboard now rather than on the first voice press, so the first
+        // shortcut is not sent to a keyboard Windows has only just enumerated.
         StatusMessage = "正在加载驱动…";
-        QueueOperation(() => Load(version));
+        _activation = (version, QueueOperation(() => Activate(version)));
     }
 
     [RelayCommand]
@@ -119,7 +130,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
         {
             AppLogger.Error("USB/IP keyboard driver load failed", error, nameof(UsbKeyboardDriverViewModel));
         }
-        PublishStatus(version, _loadedKeyboard == null ? "驱动加载失败，下次使用时重试" : "驱动已加载，首次使用时激活");
+        PublishStatus(version, _loadedKeyboard == null ? "驱动加载失败，下次使用时重试" : "驱动已加载");
     }
 
     private void Activate(int version)
@@ -139,6 +150,7 @@ public partial class UsbKeyboardDriverViewModel : ObservableObject, IDisposable
                 AppLogger.Error("USB/IP keyboard activation failed", error, nameof(UsbKeyboardDriverViewModel));
             }
 
+            if (active && ActivationSettleDelay > TimeSpan.Zero) Thread.Sleep(ActivationSettleDelay);
             if (version != Volatile.Read(ref _version)) return;
             Volatile.Write(ref _activeKeyboard, active ? keyboard : null);
             PublishStatus(version, active ? "已激活" : "激活失败，下次使用时重试");

@@ -70,7 +70,7 @@ Remote Buddy 使用 Windows 蓝牙与输入接口采集遥控器信号，根据�
 2. **运行 Remote Buddy**：打开 `RemoteBuddy.App.exe`（首次运行若出现 SmartScreen 提示，可点击「更多信息 → 仍要运行」）。
    > 💡 **为什么推荐管理员权限**：
    > - 管理员权限允许应用配置 BthPort ETW，补充捕获 Chromecast G9N9N 普通按键以及小米 RC003 的返回、音量加减键。
-   > - 选择豆包或 Chatterfly 时，需以管理员身份运行。应用会自动准备 USB/IP 驱动，首次语音输入时激活虚拟键盘。
+   > - 选择豆包或 Chatterfly 时，需以管理员身份运行。应用会自动准备 USB/IP 驱动，并在选中该工具后立即激活虚拟键盘。
    > - 跨越 Windows **UIPI** 权限隔离，向管理员终端或提权应用窗口正常注入快捷键；
    > - 支持在向导内安装驱动或重启异常的蓝牙适配器。
 3. **安装 VB-CABLE 虚拟麦克风并重启 Windows**：在向导第 2 步或主界面「权限与驱动」中点击**「安装 VB-CABLE」**（应用会优先从官网镜像下载固定校验的 `VBCABLE_Driver_Pack46.zip` 并支持 VB-Audio 官网回退），在安装器中选择 `Install Driver` 后**重启电脑**。

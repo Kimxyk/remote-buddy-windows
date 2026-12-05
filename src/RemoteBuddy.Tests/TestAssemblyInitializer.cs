@@ -21,6 +21,11 @@ internal static class TestAssemblyInitializer
         AppLogger.DefaultLogDirectoryOverride = TestLogDirectory;
         AppLogger.Initialize(TestLogDirectory);
 
+        // Doubao (USB/IP) is the default tool. Tests run elevated on developer machines and CI
+        // runners, so never let a test install the real driver or attach a virtual keyboard.
+        RemoteBuddy.App.ViewModels.UsbKeyboardDriverViewModel.DefaultLoadOverride = () => null;
+        RemoteBuddy.App.ViewModels.UsbKeyboardDriverViewModel.ActivationSettleDelay = TimeSpan.Zero;
+
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             try

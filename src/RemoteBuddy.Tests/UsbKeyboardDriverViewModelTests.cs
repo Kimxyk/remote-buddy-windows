@@ -10,7 +10,7 @@ namespace RemoteBuddy.Tests;
 public class UsbKeyboardDriverViewModelTests
 {
     [Fact]
-    public async Task SelectingSupportedToolLoadsDriverAndFirstVoiceActivatesKeyboard()
+    public async Task SelectingSupportedToolLoadsDriverAndActivatesKeyboardBeforeFirstVoice()
     {
         var keyboard = new TestKeyboard();
         var calls = new List<string>();
@@ -23,16 +23,16 @@ public class UsbKeyboardDriverViewModelTests
         Assert.Equal("未启用", driver.StatusMessage);
         Assert.Empty(calls);
 
+        // Selecting Doubao/Chatterfly attaches the keyboard at once, not on the first voice press.
         driver.IsRequired = true;
         await driver.PendingOperation;
-        Assert.Equal("驱动已加载，首次使用时激活", driver.StatusMessage);
-        Assert.Equal(["load"], calls);
-        Assert.Null(driver.ReadyKeyboard);
+        Assert.Equal(["load", "activate"], calls);
+        Assert.Equal("已激活", driver.StatusMessage);
+        Assert.Same(keyboard, driver.ReadyKeyboard);
 
         await driver.ActivateForVoiceAsync();
         await driver.ActivateForVoiceAsync();
         Assert.Equal(["load", "activate"], calls);
-        Assert.Equal("已激活", driver.StatusMessage);
         Assert.Same(keyboard, driver.ReadyKeyboard);
 
         driver.IsRequired = false;

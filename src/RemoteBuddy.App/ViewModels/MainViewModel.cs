@@ -400,7 +400,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshInputSources();
             UpdateUsbKeyboardRequirement();
             UpdateVoiceKeyGuard();
-            if (value == null) ApplyPendingTemporaryVoiceShortcut();
+            if (value == null)
+            {
+                ApplyPendingTemporaryVoiceShortcut();
+                ReconnectDeferredProbeDevicesAfterOnboarding();
+            }
         }
     }
 
@@ -458,6 +462,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private int _buttonSourceGeneration;
 
     public event Action<WizardMode>? RequestOpenWizard;
+    public event Action<object?>? RequestOpenNewRemoteProbe;
     public event Action<RemoteModelType?, CommonPhraseStore>? RequestToggleCommonPhraseOverlay;
     public event Action? RequestCloseCommonPhraseOverlay;
     public event Action? RequestActivateMainWindow;
@@ -513,7 +518,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AboutVm = new AboutViewModel(
             _configService,
             Services.WindowsRelease.FetchAsync,
-            BuildDiagnosticSnapshot);
+            BuildDiagnosticSnapshot,
+            openNewRemoteProbe: () => RequestOpenNewRemoteProbe?.Invoke(null));
         SettingsVm = new SettingsViewModel(_configService, mode => RequestOpenWizard?.Invoke(mode));
         GeneralVm.PreferencesChanged += OnGeneralPreferencesChanged;
         SettingsVm.PreferencesChanged += OnSettingsPreferencesChanged;
@@ -714,6 +720,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void RefreshInputSources(bool forceRetry)
     {
+        if (_isNewRemoteProbeActive) return;
         if (forceRetry)
         {
             _etwElevationDeclined = false;
@@ -1671,6 +1678,102 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private IntPtr _registeredHwnd = IntPtr.Zero;
+    private bool _isNewRemoteProbeActive;
+    private ulong[] _probeSuspendedConnectedAddresses = [];
+
+    internal bool IsNewRemoteProbeActive => _isNewRemoteProbeActive;
+
+    internal void SuspendForNewRemoteProbe()
+    {
+        if (_isNewRemoteProbeActive) return;
+        _isNewRemoteProbeActive = true;
+        CancelPendingAppFocus();
+        _probeSuspendedConnectedAddresses = _probeSuspendedConnectedAddresses
+            .Concat(_bluetoothManager.ConnectedDeviceAddresses)
+            .Where(addr => addr != 0)
+            .Distinct()
+            .ToArray();
+        _bluetoothManager.StopScanning();
+        _bluetoothManager.SetAutoReconnectTargets([]);
+        _bluetoothManager.Disconnect();
+
+        foreach (var entry in _hidReaders.ToArray())
+        {
+            RemoveHidReader(entry.Key, entry.Value);
+        }
+
+        CancelEtwTasks();
+        _chromecastButtonReceiver.Stop();
+        _readyAddresses.Clear();
+        ResetGestures();
+        _voiceKeyGuard.Clear();
+        _voiceKeyGuardOwnerAddress = 0;
+        UpdateVoiceKeyGuard();
+    }
+
+    internal void ResumeAfterNewRemoteProbe(IntPtr rawInputHwnd)
+    {
+        if (!_isNewRemoteProbeActive) return;
+        _isNewRemoteProbeActive = false;
+
+        if (rawInputHwnd != IntPtr.Zero)
+        {
+            RegisterRawInput(rawInputHwnd);
+        }
+
+        var savedAddresses = _configService.Current.Devices
+            .Where(d => d.BluetoothAddress != 0)
+            .Select(d => d.BluetoothAddress)
+            .Distinct()
+            .ToArray();
+        _bluetoothManager.SetAutoReconnectTargets(savedAddresses);
+
+        if (ActiveOnboardingVm == null)
+        {
+            ReconnectProbeSuspendedDevices(savedAddresses);
+        }
+        else if (ActiveOnboardingVm.SelectedDevice is { BluetoothAddress: not 0 } selected &&
+                 _probeSuspendedConnectedAddresses.Contains(selected.BluetoothAddress))
+        {
+            _probeSuspendedConnectedAddresses = _probeSuspendedConnectedAddresses
+                .Where(addr => addr != selected.BluetoothAddress)
+                .ToArray();
+            if (!_bluetoothManager.IsDeviceReady(selected.BluetoothAddress))
+            {
+                _ = _bluetoothManager.ConnectAsync(selected.BluetoothAddress);
+            }
+        }
+
+        RefreshInputSources();
+        DevicesVm.Reload();
+        UpdateVoiceKeyGuard();
+    }
+
+    private void ReconnectProbeSuspendedDevices(ulong[] savedAddresses)
+    {
+        var pending = _probeSuspendedConnectedAddresses;
+        _probeSuspendedConnectedAddresses = [];
+        foreach (ulong addr in pending)
+        {
+            if (addr != 0 && savedAddresses.Contains(addr) && !_bluetoothManager.IsDeviceReady(addr))
+            {
+                _ = _bluetoothManager.ConnectAsync(addr);
+            }
+        }
+    }
+
+    private void ReconnectDeferredProbeDevicesAfterOnboarding()
+    {
+        if (_isNewRemoteProbeActive || _probeSuspendedConnectedAddresses.Length == 0) return;
+
+        var savedAddresses = _configService.Current.Devices
+            .Where(d => d.BluetoothAddress != 0)
+            .Select(d => d.BluetoothAddress)
+            .Distinct()
+            .ToArray();
+        _bluetoothManager.SetAutoReconnectTargets(savedAddresses);
+        ReconnectProbeSuspendedDevices(savedAddresses);
+    }
 
     public void RegisterRawInput(IntPtr hwnd)
     {
@@ -1685,7 +1788,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         _rawInputReceiver.Register(hwnd);
     }
-    public void ProcessRawInput(IntPtr lParam) => _rawInputReceiver.ProcessMessage(lParam);
+    public void ProcessRawInput(IntPtr lParam)
+    {
+        if (_isNewRemoteProbeActive) return;
+        _rawInputReceiver.ProcessMessage(lParam);
+    }
 
     private string DescribeVoiceSession() =>
         $"voiceState={_bluetoothManager.SessionState}, voiceAddress=0x{_bluetoothManager.VoiceDeviceAddress:X12}";
@@ -1752,12 +1859,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnRawButtonEvent(IntPtr handle, RemoteButton button, bool isDown)
     {
+        if (_isNewRemoteProbeActive) return;
         if (handle != IntPtr.Zero && _rawAddresses.TryGetValue(handle, out ulong address))
             HandleDeviceButton(address, button, isDown, InputSource.RawInput);
     }
 
     internal void HandleDeviceButton(ulong address, RemoteButton button, bool isDown, InputSource source = InputSource.Direct)
     {
+        if (_isNewRemoteProbeActive) return;
         if (!_bluetoothManager.IsDeviceReady(address))
         {
             LogButtonRoute("device not ready");

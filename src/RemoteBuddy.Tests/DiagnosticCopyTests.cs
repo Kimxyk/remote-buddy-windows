@@ -80,6 +80,79 @@ public class DiagnosticCopyTests : IDisposable
         public void Dispose() { }
     }
 
+    private sealed class RecordingBluetoothManager : IBluetoothManager
+    {
+        public HashSet<ulong> ConnectedAddresses { get; } = [];
+        public HashSet<ulong> ReadyAddresses { get; } = [];
+        public List<ulong[]> AutoReconnectTargetHistory { get; } = [];
+        public List<ulong> ConnectCalls { get; } = [];
+        public int DisconnectCalls { get; private set; }
+        public int StopScanningCalls { get; private set; }
+
+        public bool IsScanning => false;
+        public bool IsConnected => ConnectedAddresses.Count > 0;
+        public bool IsReady => ReadyAddresses.Count > 0;
+        public bool IsStreaming => false;
+        public float CurrentGain { get; set; } = RemoteDevice.DefaultMicrophoneGain;
+        public BluetoothSessionState SessionState => BluetoothSessionState.Idle;
+        public string ConnectedDeviceName => ConnectedDeviceAddress != 0 ? $"Remote-{ConnectedDeviceAddress:X}" : string.Empty;
+        public ulong ConnectedDeviceAddress => ConnectedAddresses.FirstOrDefault();
+        public Guid? ConnectedDeviceContainerId => null;
+        public RemoteDeviceInformation? ConnectedDeviceInformation => null;
+        public G9N9NVoiceButtonMode VoiceButtonMode { get; set; } = G9N9NVoiceButtonMode.SmartToggle;
+
+        public IReadOnlyCollection<ulong> ConnectedDeviceAddresses => ConnectedAddresses.ToArray();
+        public bool IsDeviceReady(ulong address) => ReadyAddresses.Contains(address);
+
+        public void SeedConnected(ulong address)
+        {
+            ConnectedAddresses.Add(address);
+            ReadyAddresses.Add(address);
+        }
+
+        public event Action<RemoteDevice>? DeviceDiscovered { add { } remove { } }
+        public event Action<ulong, bool, string>? ConnectionStatusChanged;
+        public event Action<ulong>? ConnectedDeviceInformationChanged { add { } remove { } }
+        public event Action<ulong, float>? AudioLevelChanged { add { } remove { } }
+        public event Action<ulong>? VoiceButtonPressed { add { } remove { } }
+        public event Action<ulong>? VoiceSessionStarted { add { } remove { } }
+        public event Action<ulong>? VoiceSessionEnded { add { } remove { } }
+
+        public void StartScanning() { }
+        public void StopScanning() => StopScanningCalls++;
+        public Task DiscoverPairedRemotesAsync() => Task.CompletedTask;
+        public void StartScan() { }
+        public void StopScan() { }
+
+        public void SetAutoReconnectTargets(IEnumerable<ulong> addresses) =>
+            AutoReconnectTargetHistory.Add(addresses.ToArray());
+
+        public Task<bool> ConnectAsync(ulong bluetoothAddress)
+        {
+            ConnectCalls.Add(bluetoothAddress);
+            ConnectedAddresses.Add(bluetoothAddress);
+            ReadyAddresses.Add(bluetoothAddress);
+            ConnectionStatusChanged?.Invoke(bluetoothAddress, true, $"Remote-{bluetoothAddress:X}");
+            return Task.FromResult(true);
+        }
+
+        public void Disconnect()
+        {
+            DisconnectCalls++;
+            var previous = ConnectedAddresses.ToArray();
+            ConnectedAddresses.Clear();
+            ReadyAddresses.Clear();
+            foreach (ulong addr in previous)
+            {
+                ConnectionStatusChanged?.Invoke(addr, false, $"Remote-{addr:X}");
+            }
+        }
+
+        public Task<bool> StartVoiceSessionAsync() => Task.FromResult(false);
+        public Task<bool> StopVoiceSessionAsync() => Task.FromResult(false);
+        public void Dispose() { }
+    }
+
     [Theory]
     [InlineData(@"App launch path='D:\Private Folder\Editor.exe', status=OK")]
     [InlineData(@"Worker failed at \\host\share\private.json")]
@@ -459,6 +532,8 @@ public class DiagnosticCopyTests : IDisposable
                     $"Expected CopyDiagnosticSummaryButton width >= 150, got {page.CopyDiagnosticSummaryButton.RenderSize.Width}");
                 Assert.True(page.CopyDiagnosticSummaryButton.RenderSize.Width + 0.5 >= page.CopyDiagnosticSummaryButton.DesiredSize.Width,
                     "CopyDiagnosticSummaryButton was clipped below its desired width.");
+                Assert.True(page.OpenNewRemoteProbeButton.RenderSize.Width + 0.5 >= page.OpenNewRemoteProbeButton.DesiredSize.Width,
+                    "OpenNewRemoteProbeButton was clipped below its desired width.");
             }
             catch (Exception ex)
             {
@@ -470,6 +545,156 @@ public class DiagnosticCopyTests : IDisposable
         thread.Join();
 
         if (threadEx != null) throw threadEx;
+    }
+
+    [Fact]
+    public void AboutViewModel_OpenNewRemoteProbe_AndMainViewModel_SuspendResumeLifecycle()
+    {
+        bool probeRequested = false;
+        var about = new AboutViewModel(
+            config: null,
+            fetchRelease: _ => Task.FromCanceled<App.Services.WindowsRelease>(new CancellationToken(true)),
+            openNewRemoteProbe: () => probeRequested = true);
+
+        about.OpenNewRemoteProbeCommand.Execute(null);
+        Assert.True(probeRequested);
+
+        string configPath = Path.Combine(Path.GetTempPath(), $"probe-suspend-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.Devices.Add(new RemoteDevice { Name = "Chromecast Remote", BluetoothAddress = 0x112233445566 });
+            var bt = new RecordingBluetoothManager();
+            bt.SeedConnected(0x112233445566);
+
+            using var mvm = new MainViewModel(config, bt);
+            Assert.False(mvm.IsNewRemoteProbeActive);
+
+            mvm.SuspendForNewRemoteProbe();
+            Assert.True(mvm.IsNewRemoteProbeActive);
+            Assert.Equal(1, bt.DisconnectCalls);
+            Assert.Equal(1, bt.StopScanningCalls);
+            Assert.False(bt.IsDeviceReady(0x112233445566));
+            Assert.Empty(bt.AutoReconnectTargetHistory[^1]);
+
+            mvm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.False(mvm.IsNewRemoteProbeActive);
+            Assert.Equal([0x112233445566UL], bt.AutoReconnectTargetHistory[^1]);
+            Assert.Equal([0x112233445566UL], bt.ConnectCalls);
+            Assert.True(bt.IsDeviceReady(0x112233445566));
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+        }
+    }
+
+    [Fact]
+    public void RunWithProbeSuspension_RestoresMainAppAndReconnectsWhenConstructionThrows()
+    {
+        string configPath = Path.Combine(Path.GetTempPath(), $"probe-throw-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.Devices.Add(new RemoteDevice { Name = "Chromecast Remote", BluetoothAddress = 0x112233445566 });
+            var bt = new RecordingBluetoothManager();
+            bt.SeedConnected(0x112233445566);
+
+            using var mvm = new MainViewModel(config, bt);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                RemoteBuddy.App.App.RunWithProbeSuspension(
+                    mvm,
+                    () => throw new InvalidOperationException("boom"),
+                    () => IntPtr.Zero));
+
+            Assert.False(mvm.IsNewRemoteProbeActive);
+            Assert.Equal(1, bt.DisconnectCalls);
+            Assert.Equal([0x112233445566UL], bt.AutoReconnectTargetHistory[^1]);
+            Assert.Equal([0x112233445566UL], bt.ConnectCalls);
+            Assert.True(bt.IsDeviceReady(0x112233445566));
+
+            // Conditional recovery: if caller was already suspended, throwing inside runProbe
+            // must not prematurely clear the outer suspension.
+            mvm.SuspendForNewRemoteProbe();
+            Assert.Throws<InvalidOperationException>(() =>
+                RemoteBuddy.App.App.RunWithProbeSuspension(
+                    mvm,
+                    () => throw new InvalidOperationException("nested boom"),
+                    () => IntPtr.Zero));
+            Assert.True(mvm.IsNewRemoteProbeActive);
+
+            mvm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.False(mvm.IsNewRemoteProbeActive);
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+        }
+    }
+
+    [Fact]
+    public void ProbeLaunchedFromOnboarding_DefersSavedRemoteReconnectUntilOnboardingCloses_AndReconnectsSelectedDevice()
+    {
+        const ulong savedAddr = 0x112233445566;
+        const ulong onboardingAddr = 0xAABBCCDDEEFF;
+        string configPath = Path.Combine(Path.GetTempPath(), $"probe-onboarding-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigService(configPath);
+            config.Current.Devices.Add(new RemoteDevice { Name = "Remote A", BluetoothAddress = savedAddr });
+            var bt = new RecordingBluetoothManager();
+            bt.SeedConnected(savedAddr);
+
+            using var mvm = new MainViewModel(config, bt);
+            using var onboarding = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly);
+            mvm.ActiveOnboardingVm = onboarding;
+
+            // Launch probe twice while onboarding has SelectedDevice == null
+            mvm.SuspendForNewRemoteProbe();
+            mvm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.False(mvm.IsNewRemoteProbeActive);
+            Assert.Equal(1, bt.DisconnectCalls);
+            Assert.Empty(bt.ConnectCalls);
+            Assert.False(onboarding.IsDeviceConnected);
+
+            mvm.SuspendForNewRemoteProbe();
+            mvm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.Empty(bt.ConnectCalls);
+            Assert.False(onboarding.IsDeviceConnected);
+
+            // Closing onboarding must restore auto-reconnect targets and reconnect deferred Remote A
+            onboarding.Dispose();
+            mvm.ActiveOnboardingVm = null;
+            Assert.Equal([savedAddr], bt.AutoReconnectTargetHistory[^1]);
+            Assert.Equal([savedAddr], bt.ConnectCalls);
+            Assert.True(bt.IsDeviceReady(savedAddr));
+
+            // Sub-case: onboarding has an already-connected SelectedDevice alongside saved Remote A
+            bt.ConnectCalls.Clear();
+            bt.SeedConnected(onboardingAddr);
+            using var onboardingWithSelection = new OnboardingViewModel(config, bt, WizardMode.DeviceOnly)
+            {
+                SelectedDevice = new RemoteDevice { Name = "Remote B", BluetoothAddress = onboardingAddr }
+            };
+            mvm.ActiveOnboardingVm = onboardingWithSelection;
+
+            mvm.SuspendForNewRemoteProbe();
+            mvm.ResumeAfterNewRemoteProbe(IntPtr.Zero);
+            Assert.Equal([onboardingAddr], bt.ConnectCalls);
+            Assert.True(bt.IsDeviceReady(onboardingAddr));
+            Assert.False(bt.IsDeviceReady(savedAddr));
+
+            onboardingWithSelection.Dispose();
+            mvm.ActiveOnboardingVm = null;
+            Assert.Equal([onboardingAddr, savedAddr], bt.ConnectCalls);
+            Assert.True(bt.IsDeviceReady(savedAddr));
+            Assert.True(bt.IsDeviceReady(onboardingAddr));
+        }
+        finally
+        {
+            if (File.Exists(configPath)) File.Delete(configPath);
+        }
     }
 }
 

@@ -190,19 +190,31 @@ public class MappingDeviceTests
         Assert.Equal(first.Id, config.Current.SelectedDeviceId);
     }
 
-    [Fact]
-    public void MappingViewModel_XiaomiNativeNavigationButtons_AreLockedAgainstOverlappingActions()
+    [Theory]
+    [InlineData(RemoteModelType.XiaomiRC003)]
+    [InlineData(RemoteModelType.T1Remote)]
+    public void MappingViewModel_XiaomiNativeNavigationButtons_AreLockedAgainstOverlappingActions(RemoteModelType modelType)
     {
-        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-xiaomi-lock-{Guid.NewGuid():N}.json"));
-        var xiaomi = new RemoteDevice { Id = "mi", Name = "MI RC", ModelType = RemoteModelType.XiaomiRC003 };
-        config.Current.Devices.Add(xiaomi);
-        config.Current.SelectedDeviceId = xiaomi.Id;
+        var config = new ConfigService(Path.Combine(Path.GetTempPath(), $"vib-native-lock-{Guid.NewGuid():N}.json"));
+        var device = new RemoteDevice { Id = "native", Name = modelType.ToString(), ModelType = modelType };
+        config.Current.Devices.Add(device);
+        config.Current.SelectedDeviceId = device.Id;
 
         var vm = new MappingViewModel(config);
         Assert.Equal("原生 Enter", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+        Assert.Equal("系统原生键盘输入（不叠加自定义动作）", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, detailed: true));
         Assert.Equal("原生上下文菜单", vm.GetActionSummary(RemoteButton.Menu, ButtonTrigger.SingleClick));
         Assert.Equal("-", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.LongPress));
         Assert.Equal("原生 ↑", vm.GetActionSummary(RemoteButton.Up, ButtonTrigger.SingleClick));
+
+        vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+        Assert.True(vm.IsNativeKeyboardLocked);
+        Assert.False(vm.ShowCategoryGrid);
+        Assert.False(vm.ShowDirectPassthroughHelp);
+        Assert.Empty(vm.VisibleCategories);
+        Assert.Empty(vm.VisibleActionOptions);
+        Assert.DoesNotContain("空格", vm.DirectPassthroughHelpText);
+        Assert.DoesNotContain("VK 0x20", vm.DirectPassthroughHelpText);
 
         vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.LongPress);
         Assert.True(vm.IsNativeKeyboardLocked);
@@ -232,16 +244,41 @@ public class MappingDeviceTests
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
             Assert.True(vm.IsEditorOpen);
             Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
+            vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
             vm.SelectAction(ButtonAction.DirectPassthrough);
             Assert.Equal("→ 直通", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick));
+            Assert.Equal("按键直通 (→ · VK 0x27)", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.SingleClick, detailed: true));
+            Assert.Equal(1, vm.ActionGridColumns);
+            Assert.Equal("→ · VK 0x27", vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
+            Assert.Contains("VK 0x27", vm.DirectPassthroughHelpText);
 
             // Secondary triggers are locked while SingleClick is DirectPassthrough
             vm.BeginEdit(RemoteButton.Right, ButtonTrigger.LongPress);
             Assert.True(vm.IsDirectPassthroughLockActive);
             Assert.Equal("-", vm.GetActionSummary(RemoteButton.Right, ButtonTrigger.LongPress));
+            Assert.Contains("VK 0x27", vm.DirectPassthroughActiveNote);
+
+            // OK SingleClick exposes DirectPassthrough (Space / VK 0x20)
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.SingleClick);
+            Assert.Contains(vm.VisibleCategories, c => c.Category == ButtonActionCategory.DirectPassthrough);
+            vm.SelectCategory(ButtonActionCategory.DirectPassthrough);
+            Assert.Equal(1, vm.ActionGridColumns);
+            Assert.Equal("空格 · VK 0x20", vm.VisibleActionOptions.Single(o => o.Action == ButtonAction.DirectPassthrough).ShortcutBadge);
+            Assert.Contains("空格", vm.DirectPassthroughHelpText);
+            Assert.Contains("VK 0x20", vm.DirectPassthroughHelpText);
+            vm.SelectAction(ButtonAction.DirectPassthrough);
+            Assert.Equal("空格 直通", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick));
+            Assert.Equal("按键直通 (空格 · VK 0x20)", vm.GetActionSummary(RemoteButton.Ok, ButtonTrigger.SingleClick, detailed: true));
+            vm.BeginEdit(RemoteButton.Ok, ButtonTrigger.DoubleClick);
+            Assert.True(vm.IsDirectPassthroughLockActive);
+            Assert.Contains("（空格，VK 0x20）", vm.DirectPassthroughActiveNote);
+
+            // Switching category restores 3-column grid
+            vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
+            vm.SelectCategory(ButtonActionCategory.BasicKeys);
+            Assert.Equal(3, vm.ActionGridColumns);
 
             // Restore SingleClick default restores ArrowRight
-            vm.BeginEdit(RemoteButton.Right, ButtonTrigger.SingleClick);
             vm.RestoreDefaultAction();
             Assert.Equal(ButtonAction.ArrowRight, vm.GetConfiguredAction(RemoteButton.Right, ButtonTrigger.SingleClick).Action);
 

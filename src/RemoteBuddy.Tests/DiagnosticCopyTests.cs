@@ -182,15 +182,24 @@ public class DiagnosticCopyTests : IDisposable
     [Fact]
     public void AppLogger_GetRecentLogLines_CapsAt300LinesInChronologicalOrder()
     {
+        // Background work left by earlier tests can still log while this runs, so check only this
+        // test's own tagged lines: they must be a consecutive, ordered tail ending at entry 350.
+        string marker = $"DiagEntry-{Guid.NewGuid():N}-";
         for (int i = 1; i <= 350; i++)
         {
-            AppLogger.Info($"DiagEntry-{i:D3}", "TestComp");
+            AppLogger.Info($"{marker}{i:D3}", "TestComp");
         }
 
         var lines = AppLogger.GetRecentLogLines();
         Assert.Equal(AppLogger.DiagnosticLogLineLimit, lines.Count);
-        Assert.Contains("DiagEntry-051", lines[0]);
-        Assert.Contains("DiagEntry-350", lines[^1]);
+        var ours = lines
+            .Where(line => line.Contains(marker, StringComparison.Ordinal))
+            .Select(line => int.Parse(line[(line.IndexOf(marker, StringComparison.Ordinal) + marker.Length)..][..3]))
+            .ToList();
+        Assert.NotEmpty(ours);
+        Assert.Equal(350, ours[^1]);
+        Assert.Equal(Enumerable.Range(351 - ours.Count, ours.Count), ours);
+        Assert.True(ours.Count > AppLogger.DiagnosticLogLineLimit / 2);
     }
 
     [Fact]
